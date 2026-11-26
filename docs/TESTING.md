@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 250 native CTest cases: 219 doctest units and 31
+The current development suite has 253 native CTest cases: 222 doctest units and 31
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -88,8 +88,10 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   callback delivery and platform cleanup require separate opt-in verification;
   see [hardware diagnostics](HARDWARE-DIAGNOSTICS.md).
 - Live MIDI tests generate key/velocity/controller streams and verify monophonic
-  priority, duplicate holds, release/sustain/panic, non-retriggering pitch bend,
+  priority, duplicate retriggers with one release, release/sustain/panic, non-retriggering pitch bend,
   gain ceilings, bounded batches, concurrent ingress and loss-triggered silence.
+  Voice snapshots distinguish held/sustained keys, release tails and silence;
+  concurrent observation checks the related fields remain coherent.
   An allocation probe covers first/variable blocks and receive/stop without
   observed C++ allocation/free. Pure watchdog and CoreAudio-buffer view tests
   cover stalled progress, bad clocks, rejected layouts and complete silence of

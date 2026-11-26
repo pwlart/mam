@@ -121,15 +121,121 @@ TEST_CASE("live MIDI noncurrent release leaves the current pitch playing") {
     CHECK(silent(render(renderer, 512)));
 }
 
-TEST_CASE("live MIDI duplicate note ons require matching releases") {
+TEST_CASE("live MIDI duplicate note ons release with one key release") {
     LiveMidiRenderer renderer(48000, 512, 1, -18);
-    send(renderer, {0x90, 60, 80, 0x90, 60, 100, 0x80, 60, 0});
-    CHECK(power(render(renderer, 4800)) > 1e-6);
-    send(renderer, {0x80, 60, 0}); render(renderer, 2400);
+    bool zeroVelocity = false;
+    SUBCASE("ordinary note off") {}
+    SUBCASE("zero velocity note on") { zeroVelocity = true; }
+
     CHECK(silent(render(renderer, 512)));
+    send(renderer, {0x90, 60, 80});
+    CHECK(power(render(renderer, 1024)) > 1e-6);
+    send(renderer, {0x90, 60, 100});
+    CHECK(power(render(renderer, 4800)) > 1e-6);
+    if (zeroVelocity) send(renderer, {0x90, 60, 0});
+    else send(renderer, {0x80, 60, 0});
+    render(renderer, 2400);
+    CHECK(silent(render(renderer, 512)));
+    CHECK(renderer.stats().notesStarted == 2);
+
+    // An extra release is harmless; it cannot be needed to stop a retrigger.
     send(renderer, {0x80, 60, 0});
     CHECK(silent(render(renderer, 512)));
     CHECK(renderer.stats().ignoredMessages == 1);
+}
+
+TEST_CASE("live MIDI duplicate note release returns to the earlier held key") {
+    LiveMidiRenderer renderer(48000, 512, 1, -18);
+    CHECK(silent(render(renderer, 512)));
+    send(renderer, {0x90, 60, 100, 0x90, 67, 80, 0x90, 67, 100});
+    CHECK(frequency(renderer) == doctest::Approx(392).epsilon(0.02));
+    send(renderer, {0x80, 67, 0});
+    CHECK(frequency(renderer) == doctest::Approx(261.626).epsilon(0.02));
+    send(renderer, {0x80, 60, 0}); render(renderer, 2400);
+    CHECK(silent(render(renderer, 512)));
+}
+
+TEST_CASE("live MIDI duplicate notes obey sustain and return to held priority") {
+    LiveMidiRenderer renderer(48000, 512, 1, -18);
+    CHECK(silent(render(renderer, 512)));
+    send(renderer, {0x90, 60, 100, 0xb0, 64, 127,
+                    0x90, 67, 80, 0x90, 67, 100, 0x80, 67, 0});
+    CHECK(frequency(renderer) == doctest::Approx(392).epsilon(0.02));
+    send(renderer, {0xb0, 64, 0});
+    CHECK(frequency(renderer) == doctest::Approx(261.626).epsilon(0.02));
+
+    // The duplicated remaining key is retained only until the pedal comes up.
+    send(renderer, {0xb0, 64, 127, 0x90, 60, 80, 0x90, 60, 0});
+    CHECK(power(render(renderer, 4800)) > 1e-6);
+    send(renderer, {0xb0, 64, 0}); render(renderer, 2400);
+    CHECK(silent(render(renderer, 512)));
+}
+
+TEST_CASE("live MIDI telemetry distinguishes held sustained releasing and silent states") {
+    LiveMidiRenderer renderer(48000, 512, 1, -18);
+    auto state = renderer.stats();
+    CHECK(state.heldKeys == 0);
+    CHECK(state.sustainedKeys == 0);
+    CHECK(state.activeNote == -1);
+    CHECK_FALSE(state.sustain);
+    CHECK_FALSE(state.amplitudeActive);
+    CHECK(state.duplicateNoteOns == 0);
+    CHECK(state.noteOffs == 0);
+    CHECK(state.unmatchedNoteOffs == 0);
+
+    send(renderer, {0x90, 60, 100}); render(renderer, 1024);
+    send(renderer, {0x90, 60, 80, 0xb0, 64, 127}); render(renderer, 1);
+    state = renderer.stats();
+    CHECK(state.heldKeys == 1);
+    CHECK(state.sustainedKeys == 0);
+    CHECK(state.activeNote == 60);
+    CHECK(state.sustain);
+    CHECK(state.amplitudeActive);
+    CHECK(state.duplicateNoteOns == 1);
+
+    send(renderer, {0x80, 60, 0}); render(renderer, 1);
+    state = renderer.stats();
+    CHECK(state.heldKeys == 0);
+    CHECK(state.sustainedKeys == 1);
+    CHECK(state.activeNote == 60);
+    CHECK(state.sustain);
+    CHECK(state.amplitudeActive);
+    CHECK(state.noteOffs == 1);
+    CHECK(state.unmatchedNoteOffs == 0);
+
+    send(renderer, {0x90, 60, 0}); render(renderer, 1);
+    state = renderer.stats();
+    CHECK(state.noteOffs == 2);
+    CHECK(state.unmatchedNoteOffs == 1);
+    CHECK(state.sustainedKeys == 1);
+    CHECK(state.activeNote == 60);
+
+    send(renderer, {0xb0, 64, 0}); render(renderer, 1);
+    state = renderer.stats();
+    CHECK(state.heldKeys == 0);
+    CHECK(state.sustainedKeys == 0);
+    CHECK(state.activeNote == -1);
+    CHECK_FALSE(state.sustain);
+    CHECK(state.amplitudeActive); // The release tail is distinct from a held note.
+    render(renderer, 2400);
+    state = renderer.stats();
+    CHECK_FALSE(state.amplitudeActive);
+    CHECK(silent(render(renderer, 512)));
+
+    send(renderer, {0x90, 67, 100, 0xb0, 64, 127, 0x80, 67, 0});
+    CHECK(power(render(renderer, 1024)) > 1e-6);
+    send(renderer, {0xb0, 120, 0});
+    CHECK(silent(render(renderer, 1)));
+    state = renderer.stats();
+    CHECK(state.heldKeys == 0);
+    CHECK(state.sustainedKeys == 0);
+    CHECK(state.activeNote == -1);
+    CHECK_FALSE(state.sustain);
+    CHECK_FALSE(state.amplitudeActive);
+    CHECK(state.panics == 1);
+    CHECK(state.duplicateNoteOns == 1);
+    CHECK(state.noteOffs == 3);
+    CHECK(state.unmatchedNoteOffs == 1);
 }
 
 TEST_CASE("live MIDI sustain retains released keys and pedal up restores held priority") {
@@ -291,17 +397,27 @@ TEST_CASE("live MIDI receive and render operate concurrently with atomic observa
     LiveMidiRenderer renderer(48000, 128, 1, -18);
     constexpr uint64_t pairs = 1000;
     std::atomic<bool> begin{false}, done{false}, timedOut{false};
+    std::atomic<bool> consistentVoiceState{true};
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     std::jthread producer([&] {
         while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+        const auto observe = [&] {
+            const auto state = renderer.stats();
+            const bool idle = state.heldKeys == 0 && state.activeNote == -1;
+            const bool held = state.heldKeys == 1 && state.activeNote >= 48 && state.activeNote < 72;
+            if ((!idle && !held) || state.sustainedKeys != 0 || state.sustain)
+                consistentVoiceState.store(false, std::memory_order_relaxed);
+            return state;
+        };
         for (uint64_t i = 0; i < pairs; ++i) {
-            while (i * 2 > renderer.stats().messages + 32) {
+            while (i * 2 > observe().messages + 32) {
                 if (std::chrono::steady_clock::now() >= deadline) { timedOut = true; done = true; return; }
                 std::this_thread::yield();
             }
             const std::array<uint8_t, 6> bytes{0x90, static_cast<uint8_t>(48 + i % 24), 100,
                                              0x80, static_cast<uint8_t>(48 + i % 24), 0};
             renderer.receive(bytes, i);
+            observe();
         }
         done.store(true, std::memory_order_release);
     });
@@ -315,6 +431,7 @@ TEST_CASE("live MIDI receive and render operate concurrently with atomic observa
     }
     producer.join();
     CHECK_FALSE(timedOut.load());
+    CHECK(consistentVoiceState.load());
     CHECK(healthy);
     CHECK(renderer.stats().messages == pairs * 2);
     CHECK(renderer.stats().notesStarted == pairs);

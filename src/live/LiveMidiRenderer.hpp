@@ -12,10 +12,16 @@ namespace mam::live {
 struct LiveMidiStats {
     uint64_t callbacks = 0, renderedFrames = 0, messages = 0;
     uint64_t ignoredMessages = 0, notesStarted = 0, panics = 0, faults = 0;
+    uint64_t duplicateNoteOns = 0, noteOffs = 0, unmatchedNoteOffs = 0;
     uint64_t droppedMessages = 0, droppedInputChunks = 0, streamDiscontinuities = 0;
     uint64_t malformedBytes = 0, interruptedMessages = 0;
     float peak = 0;
     bool stopped = false;
+    // One coherent voice snapshot from the latest completed render block.
+    // Counts above may advance independently; this is not an event trace.
+    uint32_t heldKeys = 0, sustainedKeys = 0;
+    int activeNote = -1;
+    bool sustain = false, amplitudeActive = false;
 };
 
 // One audio consumer owns all voice state. MIDI callbacks may call receive();
@@ -33,7 +39,7 @@ public:
 
 private:
     struct Key {
-        uint32_t holds = 0;
+        bool pressed = false;
         uint64_t order = 0;
         uint8_t velocity = 0;
         bool sustained = false;
@@ -45,10 +51,12 @@ private:
     void releaseSustain() noexcept;
     void panic() noexcept;
     void resetControllers() noexcept;
+    void publishVoiceState() noexcept;
     bool inputFault() const noexcept;
     bool fail(std::span<float> output) noexcept;
 
     static_assert(std::atomic<uint64_t>::is_always_lock_free);
+    static_assert(std::atomic<uint32_t>::is_always_lock_free);
     static_assert(std::atomic<float>::is_always_lock_free);
     static_assert(std::atomic<bool>::is_always_lock_free);
     hardware::MidiInbox inbox_;
@@ -69,6 +77,8 @@ private:
     std::atomic<bool> stopped_{false};
     std::atomic<uint64_t> callbacks_{0}, renderedFrames_{0}, messages_{0};
     std::atomic<uint64_t> ignoredMessages_{0}, notesStarted_{0}, panics_{0}, faults_{0};
+    std::atomic<uint64_t> duplicateNoteOns_{0}, noteOffs_{0}, unmatchedNoteOffs_{0};
+    std::atomic<uint32_t> voiceState_{0};
     std::atomic<float> peak_{0};
 };
 

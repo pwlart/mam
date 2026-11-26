@@ -56,6 +56,7 @@ bool LiveMidiRenderer::fail(std::span<float> output) noexcept {
     stopped_.store(true, std::memory_order_release);
     if (!silenced_) { panic(); silenced_ = true; }
     std::fill(output.begin(), output.end(), 0.0f);
+    publishVoiceState();
     return false;
 }
 
@@ -72,7 +73,7 @@ void LiveMidiRenderer::selectNote(bool retrigger) noexcept {
     uint64_t newest = 0;
     for (size_t note = 0; note < keys_.size(); ++note) {
         const auto& key = keys_[note];
-        if ((key.holds != 0 || key.sustained) && key.order > newest) {
+        if ((key.pressed || key.sustained) && key.order > newest) {
             selected = static_cast<int>(note);
             newest = key.order;
         }
@@ -91,13 +92,15 @@ void LiveMidiRenderer::selectNote(bool retrigger) noexcept {
 
 void LiveMidiRenderer::noteOn(uint8_t note, uint8_t velocity) noexcept {
     auto& key = keys_[note];
-    if (key.holds == std::numeric_limits<uint32_t>::max() ||
-        order_ == std::numeric_limits<uint64_t>::max()) {
+    if (order_ == std::numeric_limits<uint64_t>::max()) {
         faults_.store(1, std::memory_order_relaxed);
         stopped_.store(true, std::memory_order_release);
         return;
     }
-    ++key.holds;
+    // This is one keyboard gate per pitch, not a stack of polyphonic voices.
+    // A duplicate/retrigger must not require a second physical key release.
+    if (key.pressed) duplicateNoteOns_.fetch_add(1, std::memory_order_relaxed);
+    key.pressed = true;
     key.order = ++order_;
     key.velocity = velocity;
     key.sustained = false;
@@ -107,11 +110,14 @@ void LiveMidiRenderer::noteOn(uint8_t note, uint8_t velocity) noexcept {
 
 void LiveMidiRenderer::noteOff(uint8_t note) noexcept {
     auto& key = keys_[note];
-    if (key.holds == 0) {
+    noteOffs_.fetch_add(1, std::memory_order_relaxed);
+    if (!key.pressed) {
+        unmatchedNoteOffs_.fetch_add(1, std::memory_order_relaxed);
         ignoredMessages_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    if (--key.holds == 0) key.sustained = sustain_;
+    key.pressed = false;
+    key.sustained = sustain_;
     selectNote();
 }
 
@@ -160,8 +166,8 @@ void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
             case 121: resetControllers(); break;
             case 123:
                 for (auto& key : keys_) {
-                    if (key.holds != 0) key.sustained = sustain_;
-                    key.holds = 0;
+                    if (key.pressed) key.sustained = sustain_;
+                    key.pressed = false;
                 }
                 selectNote();
                 break;
@@ -180,6 +186,7 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
     if (stopped_.load(std::memory_order_acquire)) {
         if (!silenced_) { panic(); silenced_ = true; }
         std::fill(output.begin(), output.end(), 0.0f);
+        publishVoiceState();
         return true;
     }
     if (frames == 0) return true; // Zero-frame callbacks do not consume events.
@@ -222,7 +229,23 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         peak_.store(maximum, std::memory_order_relaxed);
         renderedFrames_.store(oldFrames + frames, std::memory_order_relaxed);
     }
+    publishVoiceState();
     return true;
+}
+
+void LiveMidiRenderer::publishVoiceState() noexcept {
+    uint32_t held = 0, sustained = 0;
+    for (const auto& key : keys_) {
+        if (key.pressed) ++held;
+        if (key.sustained) ++sustained;
+    }
+    // Eight bits per count (0..128), eight for note+1 (0..128), two flags.
+    // One atomic publication keeps these related fields coherent for readers.
+    const uint32_t state = held | (sustained << 8) |
+        (static_cast<uint32_t>(activeNote_ + 1) << 16) |
+        (static_cast<uint32_t>(sustain_) << 24) |
+        (static_cast<uint32_t>(amplitude_ > 0) << 25);
+    voiceState_.store(state, std::memory_order_relaxed);
 }
 
 LiveMidiStats LiveMidiRenderer::stats() const noexcept {
@@ -232,6 +255,9 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.messages = messages_.load(std::memory_order_relaxed);
     result.ignoredMessages = ignoredMessages_.load(std::memory_order_relaxed);
     result.notesStarted = notesStarted_.load(std::memory_order_relaxed);
+    result.duplicateNoteOns = duplicateNoteOns_.load(std::memory_order_relaxed);
+    result.noteOffs = noteOffs_.load(std::memory_order_relaxed);
+    result.unmatchedNoteOffs = unmatchedNoteOffs_.load(std::memory_order_relaxed);
     result.panics = panics_.load(std::memory_order_relaxed);
     result.faults = faults_.load(std::memory_order_relaxed);
     result.droppedMessages = inbox_.droppedMessages();
@@ -241,6 +267,12 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.interruptedMessages = inbox_.interruptedMessages();
     result.peak = peak_.load(std::memory_order_relaxed);
     result.stopped = stopped_.load(std::memory_order_acquire);
+    const auto state = voiceState_.load(std::memory_order_relaxed);
+    result.heldKeys = state & 0xff;
+    result.sustainedKeys = (state >> 8) & 0xff;
+    result.activeNote = static_cast<int>((state >> 16) & 0xff) - 1;
+    result.sustain = (state & (1u << 24)) != 0;
+    result.amplitudeActive = (state & (1u << 25)) != 0;
     return result;
 }
 

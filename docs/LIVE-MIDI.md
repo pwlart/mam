@@ -61,7 +61,7 @@ selected gain, with the mono voice duplicated to stereo.
 | --- | --- |
 | Note-on | Most recently pressed note wins; velocity controls amplitude |
 | Note-off / zero-velocity note-on | Release that key; return to the newest remaining held/sustained note |
-| Repeated note-on for the same key | Count holds; matching releases are required |
+| Repeated note-on for the same key | Retrigger/update velocity; one release clears the key |
 | Pitch bend | +/-2 semitones without retriggering the envelope |
 | CC64 | Sustain on at 64..127, off at 0..63 |
 | CC1 | Filter-envelope amount |
@@ -76,6 +76,35 @@ Other channels, unmapped controls, aftertouch and system messages are ignored
 and counted. SysEx payload is skipped by the decoder. No factory knob mapping
 is assumed. This mode is not polyphonic, MPE, MIDI-learn or a generic live rack
 host. Controller values are smoothed; pitch uses the voice's glide.
+
+Each pitch has one pressed state. This deliberately replaces the original
+counted-hold behavior: duplicated note-ons followed by a single key release
+could otherwise leave a note playing indefinitely. Sustain still retains a
+released key until CC64 goes off; other held keys still use last-note priority.
+
+## If a note keeps sounding
+
+Ctrl-C stops the session; CC120 on the selected channel silences all notes.
+The final log includes `renderer_before_shutdown`, captured before cleanup
+clears the voice, alongside the existing post-cleanup `renderer` counters.
+Release all keys before stopping when investigating an unwanted held tone.
+
+- `duplicate_note_ons` counts retriggers while that pitch is already pressed.
+- `note_offs` counts ordinary and zero-velocity note-on releases;
+  `unmatched_note_offs` counts those with no pressed key to release.
+- `held_keys`, `sustained_keys`, `active_note` (-1 means none), `sustain` and
+  `amplitude_active` describe one coherent voice snapshot. The active note can
+  already be -1 during the short amplitude release tail.
+
+The voice snapshot is from the latest completed block available when sampled;
+cumulative counters may advance independently. It is not a performance trace.
+Sustained keys with `sustain: true` point to pedal/controller state; held keys
+after physical release suggest a missing release or controller latch. These
+values describe MAM's received state, not what the player's hands are doing.
+When held/sustained counts are zero and `amplitude_active` is false, this voice
+outputs exact zeros. An earlier aggregate-only report cannot establish why a
+tone persisted. No automatic note timeout is used: intentional long notes and
+sustain remain supported.
 
 ## Timing and ownership
 

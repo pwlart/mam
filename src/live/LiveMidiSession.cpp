@@ -429,7 +429,12 @@ void verifySelection(const Connection& connection, const DeviceSnapshot& origina
 Json statsJson(const LiveMidiStats& stats) {
     return {{"callbacks", stats.callbacks}, {"rendered_frames", stats.renderedFrames},
         {"messages", stats.messages}, {"ignored_messages", stats.ignoredMessages},
-        {"notes_started", stats.notesStarted}, {"panics", stats.panics}, {"faults", stats.faults},
+        {"notes_started", stats.notesStarted}, {"duplicate_note_ons", stats.duplicateNoteOns},
+        {"note_offs", stats.noteOffs}, {"unmatched_note_offs", stats.unmatchedNoteOffs},
+        {"held_keys", stats.heldKeys}, {"sustained_keys", stats.sustainedKeys},
+        {"active_note", stats.activeNote}, {"sustain", stats.sustain},
+        {"amplitude_active", stats.amplitudeActive},
+        {"panics", stats.panics}, {"faults", stats.faults},
         {"dropped_messages", stats.droppedMessages}, {"dropped_input_chunks", stats.droppedInputChunks},
         {"stream_discontinuities", stats.streamDiscontinuities}, {"malformed_bytes", stats.malformedBytes},
         {"interrupted_messages", stats.interruptedMessages}, {"peak", stats.peak}, {"stopped", stats.stopped}};
@@ -510,6 +515,12 @@ int runLiveMidi(const LiveMidiOptions& options, std::ostream& output, std::ostre
         failures.push_back({{"reason", reason}, {"detail", error.what()}});
         runtimeError = error.what();
     }
+    // Preserve the latest completed-block voice state before shutdown can clear
+    // the gate. Only copy atomic telemetry here; serialize it after audio stops.
+    // A callback may finish immediately afterwards, so this is not an event log
+    // or an exact last-frame snapshot.
+    const bool hasRenderer = static_cast<bool>(connection.state->renderer);
+    const auto beforeShutdown = hasRenderer ? connection.state->renderer->stats() : LiveMidiStats{};
     const auto cleanup = connection.close(&cleanupErrors);
     if (!cleanup.audioQuiescent || !cleanup.midiQuiescent || cleanup.contextRetained || !cleanupErrors.empty()) {
         failed = true;
@@ -533,6 +544,7 @@ int runLiveMidi(const LiveMidiOptions& options, std::ostream& output, std::ostre
             {"audio_started", started}, {"source_unique_id", options.sourceUniqueId}, {"output_device_id", options.outputDeviceId},
             {"elapsed_seconds", std::chrono::duration<double>(Clock::now() - playbackStart).count()},
             {"failure_reasons", failures}, {"renderer", std::move(stats)},
+            {"renderer_before_shutdown", hasRenderer ? statsJson(beforeShutdown) : Json(nullptr)},
             {"completed_audio_callbacks", connection.state->completedAudioCallbacks.load()},
             {"callback_compute_budget_exceeded", connection.state->overBudgetCallbacks.load()},
             {"maximum_callback_compute_seconds", static_cast<double>(connection.state->maximumCallbackTicks.load()) * connection.state->secondsPerHostTick},
