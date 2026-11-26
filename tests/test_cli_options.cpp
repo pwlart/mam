@@ -178,6 +178,8 @@ TEST_CASE("CLI early dispatch keeps build info and worker arguments outside lega
   CHECK(select({"stems"}) == Entry::Stems);
   CHECK(select({"hardware"}) == Entry::Hardware);
   CHECK(select({"hardware", "list"}) == Entry::Hardware);
+  CHECK(select({"live"}) == Entry::Live);
+  CHECK(select({"live", "midi", "--help"}) == Entry::Live);
   CHECK(select({"--session", "session.json", "--wav"}) == Entry::Legacy);
   CHECK(select({"--help"}) == Entry::Legacy);
   CHECK(select({}) == Entry::Legacy);

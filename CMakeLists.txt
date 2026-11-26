@@ -93,6 +93,14 @@ add_library(mam_hardware STATIC src/hardware/AudioDevices.cpp src/hardware/MidiD
 target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_hardware_cli Threads::Threads
     "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_hardware PRIVATE -fblocks)
+add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/LiveSessionWatchdog.cpp)
+target_link_libraries(mam_live_core PUBLIC mam_midi)
+add_library(mam_live_cli STATIC src/app/LiveMidiCli.cpp)
+add_library(mam_live_platform STATIC src/live/LiveMidiSession.cpp src/live/LiveAudioBuffers.cpp)
+target_link_libraries(mam_live_platform PRIVATE mam_live_core mam_dependencies Threads::Threads
+    "-framework AudioToolbox" "-framework AudioUnit" "-framework CoreAudio"
+    "-framework CoreMIDI" "-framework CoreFoundation")
+target_compile_options(mam_live_platform PRIVATE -fblocks)
 add_executable(mam
     src/main.cpp
     src/tools/BuildInfo.cpp
@@ -120,7 +128,7 @@ target_compile_definitions(mam PRIVATE
 )
 
 target_link_libraries(mam_render INTERFACE mam_core mam_dsp mam_io mam_nodes mam_session_runtime)
-target_link_libraries(mam PUBLIC mam_render mam_app PRIVATE mam_hardware mam_hardware_cli)
+target_link_libraries(mam PUBLIC mam_render mam_app PRIVATE mam_hardware mam_hardware_cli mam_live_platform mam_live_cli)
 
 target_compile_definitions(mam PRIVATE MACOSX)
 # Consumers of the header-based I/O API (including tests) need these too.
@@ -147,7 +155,7 @@ add_custom_command(
 )
 add_custom_target(docs DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/docs/ParamTables.md)
 
-foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam_midi mam_hardware_cli mam_hardware mam gen_params)
+foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam_midi mam_hardware_cli mam_hardware mam_live_core mam_live_cli mam_live_platform mam gen_params)
     mam_configure_target(${tgt})
 endforeach()
 

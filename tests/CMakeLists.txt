@@ -23,9 +23,13 @@ add_executable(mam_tests
     test_midi_decoder.cpp
     test_midi_inbox.cpp
     test_midi_report.cpp
+    test_live_midi.cpp
+    test_live_midi_cli.cpp
+    test_live_watchdog.cpp
+    test_live_audio_buffers.cpp
 )
 target_include_directories(mam_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app mam_hardware_cli mam_midi)
+target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app mam_hardware_cli mam_live_platform mam_live_core mam_live_cli mam_midi)
 mam_configure_target(mam_tests)
 include(${PROJECT_SOURCE_DIR}/vendor/doctest/cmake/doctest.cmake)
 doctest_discover_tests(mam_tests TEST_PREFIX "unit." PROPERTIES TIMEOUT 30 LABELS unit)
@@ -57,9 +61,10 @@ add_executable(mam_realtime_tests
     test_prepared_session.cpp
     test_realtime_allocations.cpp
     test_random_realtime.cpp
+    test_live_midi_allocations.cpp
 )
 target_include_directories(mam_realtime_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(mam_realtime_tests PRIVATE doctest::doctest mam_render mam_app)
+target_link_libraries(mam_realtime_tests PRIVATE doctest::doctest mam_render mam_app mam_live_core)
 mam_configure_target(mam_realtime_tests)
 doctest_discover_tests(mam_realtime_tests TEST_PREFIX "realtime." PROPERTIES TIMEOUT 30 LABELS "unit;realtime")
 
@@ -92,6 +97,9 @@ set_tests_properties(cli.random_seed_audio PROPERTIES TIMEOUT 60 LABELS integrat
 add_test(NAME cli.hardware_dispatch COMMAND ${CMAKE_COMMAND}
     -DMAM=$<TARGET_FILE:mam> -P ${CMAKE_CURRENT_SOURCE_DIR}/hardware_cli.cmake)
 set_tests_properties(cli.hardware_dispatch PROPERTIES TIMEOUT 40 LABELS integration)
+add_test(NAME cli.live_midi_dispatch COMMAND ${CMAKE_COMMAND}
+    -DMAM=$<TARGET_FILE:mam> -P ${CMAKE_CURRENT_SOURCE_DIR}/live_midi_cli.cmake)
+set_tests_properties(cli.live_midi_dispatch PROPERTIES TIMEOUT 40 LABELS integration)
 add_executable(mam_session_export_inspector session_export_cli.cpp)
 mam_configure_target(mam_session_export_inspector)
 foreach(case IN ITEMS mono_even mono_odd stereo_odd default_stereo mono_loop stereo_loop pcm16 pcm24

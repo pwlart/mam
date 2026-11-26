@@ -6,6 +6,10 @@ change device settings, transmit MIDI or connect incoming notes to instruments.
 They are a first hardware-verification boundary, not a playable MIDI synth or
 a physical latency measurement.
 
+For the separate command that does produce sound, see [live MIDI](LIVE-MIDI.md).
+It adds a deliberately selected output and one monophonic acid keyboard voice;
+the read-only commands on this page retain their behavior.
+
 ## Run locally
 
 Build the default executable, then run from the repository root:
@@ -150,9 +154,10 @@ nominal rate or rule out conversion. There is no explicit device/buffer selector
 Existing `xruns` describe graph processing-budget overruns, not measured driver
 underruns or the complete callback deadline.
 
-Next add deliberate device selection, truthful client/hardware/buffer reporting,
-callback timing and a wall-clock watchdog before disconnect/recovery tests.
-Live MIDI playing additionally needs timestamp-to-frame mapping, one queue
-producer, note-off/sustain/panic semantics and tests for overflow/recovery.
+The separate live MIDI path now has deliberate output selection, client/hardware/
+buffer reporting, callback compute timing, a wall-clock watchdog and explicit
+note-off/sustain/panic. These do not retrofit the legacy graph/session routes
+described above. Input is block-quantized; timestamp-to-frame mapping and
+reconnect recovery remain future work. It stops on overflow or endpoint change.
 Physical loopback testing needs a capture path. None of these capabilities are
 implied by device discovery or a successful MIDI monitor session.

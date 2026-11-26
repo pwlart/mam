@@ -27,9 +27,15 @@ sound/timing changes, with explicit target dependencies and local validation.
 - Added read-only hardware discovery and a timed MIDI 1 input monitor, with
   explicit source IDs, bounded buffering and loss/discontinuity reporting.
   Generated decoder/concurrency/CLI tests do not establish physical-device
-  operation. [Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) precedes device
-  selection, callback timing, recovery tests and MIDI-to-synth integration;
-  the P0 hardware verification item remains open.
+  operation. [Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) provides the input
+  check before the separate [live MIDI acid mode](LIVE-MIDI.md).
+- Added an explicitly routed monophonic live acid voice with key release,
+  sustain, pitch bend, bounded block-boundary input and fail-stop on loss.
+  Its HAL output uses the current hardware rate; client/hardware/buffer reports,
+  callback compute timing and a wall-clock watchdog are separate from driver
+  latency measurements. Existing graph/session routes remain unchanged.
+  Physical playback, timestamp-to-frame mapping and reconnect recovery remain
+  unverified/open; the P0 hardware verification item is not complete.
 - Corrected CLI session export to retain mono/stereo channel layout and report
   the actual frame count. Unsupported parsed session/bus channel counts fail
   before graph loading. This closes the export-layout part of the planning
@@ -78,11 +84,12 @@ from corrected frame placement/export layout and the unintegrated rational-clock
 
 ## Next implementation sequence
 
-Hardware verification starts with the new discovery/input-monitor commands.
-Next add deliberate audio-device selection, client-versus-hardware rate/buffer
-reporting and a wall-clock watchdog before controlled playback/recovery tests.
-MIDI voice control needs explicit note-off/sustain/panic and clock/queue design.
-This hardware work can proceed ahead of the offline planning sequence below.
+Hardware verification starts with discovery/input monitoring, then the explicitly
+routed live acid command. Next verify physical key-to-sound operation and actual
+format/callback telemetry. Design timestamp-to-frame input, wider voice/control
+support and recovery separately; do not infer these from a successful capture.
+Legacy graph/session output selection remains separate. This hardware work can
+proceed ahead of the offline planning sequence below.
 
 1. Define and test one offline duration plan covering rack overrides, commands,
    offsets, loop counts and tails. Keep the intended audible differences explicit.

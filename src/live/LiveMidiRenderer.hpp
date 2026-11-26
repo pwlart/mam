@@ -1,0 +1,75 @@
+#pragma once
+
+#include "../hardware/MidiInbox.hpp"
+#include "../instruments/tb303/Tb303ExtSynth.hpp"
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <span>
+
+namespace mam::live {
+
+struct LiveMidiStats {
+    uint64_t callbacks = 0, renderedFrames = 0, messages = 0;
+    uint64_t ignoredMessages = 0, notesStarted = 0, panics = 0, faults = 0;
+    uint64_t droppedMessages = 0, droppedInputChunks = 0, streamDiscontinuities = 0;
+    uint64_t malformedBytes = 0, interruptedMessages = 0;
+    float peak = 0;
+    bool stopped = false;
+};
+
+// One audio consumer owns all voice state. MIDI callbacks may call receive();
+// control may call requestStop()/stats(). Construction precedes both. Destruction
+// requires all callers to have stopped. This path does not use the graph queue.
+// Input is applied in received order at block boundaries, at most 256 messages
+// per call. Host timestamps are not mapped to audio frames in this first mode.
+class LiveMidiRenderer {
+public:
+    LiveMidiRenderer(double sampleRate, uint32_t maxFrames, uint8_t channel, float gainDb);
+    void receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept;
+    bool renderBlock(std::span<float> interleavedStereo, uint32_t frames) noexcept;
+    void requestStop() noexcept;
+    LiveMidiStats stats() const noexcept;
+
+private:
+    struct Key {
+        uint32_t holds = 0;
+        uint64_t order = 0;
+        uint8_t velocity = 0;
+        bool sustained = false;
+    };
+    void handle(const hardware::MidiMessage& message) noexcept;
+    void noteOn(uint8_t note, uint8_t velocity) noexcept;
+    void noteOff(uint8_t note) noexcept;
+    void selectNote(bool retrigger = false) noexcept;
+    void releaseSustain() noexcept;
+    void panic() noexcept;
+    void resetControllers() noexcept;
+    bool inputFault() const noexcept;
+    bool fail(std::span<float> output) noexcept;
+
+    static_assert(std::atomic<uint64_t>::is_always_lock_free);
+    static_assert(std::atomic<float>::is_always_lock_free);
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    hardware::MidiInbox inbox_;
+    Tb303ExtSynth synth_;
+    std::array<Key, 128> keys_{};
+    const uint32_t maxFrames_;
+    const uint8_t channel_;
+    const float gain_;
+    const float attackStep_, releaseStep_;
+    uint64_t order_ = 0;
+    int activeNote_ = -1;
+    bool sustain_ = false, silenced_ = false;
+    float amplitude_ = 0, targetAmplitude_ = 0, bend_ = 0;
+    float cutoff_ = 800, targetCutoff_ = 800;
+    float resonance_ = 0.3f, targetResonance_ = 0.3f;
+    float envMod_ = 0.5f, targetEnvMod_ = 0.5f;
+    const float controlSmooth_;
+    std::atomic<bool> stopped_{false};
+    std::atomic<uint64_t> callbacks_{0}, renderedFrames_{0}, messages_{0};
+    std::atomic<uint64_t> ignoredMessages_{0}, notesStarted_{0}, panics_{0}, faults_{0};
+    std::atomic<float> peak_{0};
+};
+
+} // namespace mam::live

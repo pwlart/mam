@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 215 native CTest cases: 185 doctest units and 30
+The current development suite has 250 native CTest cases: 219 doctest units and 31
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -87,6 +87,15 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   open CoreMIDI or transmit/record a real performance. Actual device properties,
   callback delivery and platform cleanup require separate opt-in verification;
   see [hardware diagnostics](HARDWARE-DIAGNOSTICS.md).
+- Live MIDI tests generate key/velocity/controller streams and verify monophonic
+  priority, duplicate holds, release/sustain/panic, non-retriggering pitch bend,
+  gain ceilings, bounded batches, concurrent ingress and loss-triggered silence.
+  An allocation probe covers first/variable blocks and receive/stop without
+  observed C++ allocation/free. Pure watchdog and CoreAudio-buffer view tests
+  cover stalled progress, bad clocks, rejected layouts and complete silence of
+  oversized buffer tails. CLI fakes/help regressions prove invalid invocations
+  never activate services. These tests do not start HAL/CoreMIDI or verify
+  physical key-to-sound latency, disconnect recovery or listener acceptance.
 - Standalone factory and session consumers include their public header first
   and link only `mam_nodes` or `mam_session_runtime`. They exercise construction,
   destruction, moved methods and default arguments without borrowing the

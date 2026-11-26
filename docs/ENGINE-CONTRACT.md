@@ -15,6 +15,7 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Native stem render | Fixed manifest order; bounded PCM reads/writes; integer frame placement | Preserve source windows, summation order and format contracts; publish completion last |
 | Python jobs | Separate optional process, timeout, strict job schema, provenance/cache | File-based boundaries; no Python execution or package installation in the callback |
 | Hardware diagnostics | Read-only inventory and explicitly selected input-only MIDI monitoring | Bounded callback storage, explicit losses, no audio activation or second producer on the audio command queue |
+| Live MIDI acid | Explicit MIDI input and HAL stereo output, separate monophonic voice | One audio consumer owns the voice; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
 The device-free callback harness measures first/variable blocks and detects C++
@@ -26,6 +27,12 @@ or safety of concurrent live edits. See [prepared realtime](PREPARED-REALTIME.md
 separately from client stream formats and measurements. A capture deadline is
 independent of incoming messages; platform calls or blocking output can still
 delay exit. Discovery and generated MIDI tests do not verify a physical device.
+
+[Live MIDI](LIVE-MIDI.md) uses the existing acid oscillator/filter with a separate
+keyboard gate. It preserves legacy sequencing behavior. Packet timestamps are
+not mapped to frames: a bounded batch is applied at each callback boundary.
+The HAL path selects an explicit output at its current rate and reports client
+format separately. It does not change hardware defaults/rate/buffer settings.
 
 The [offline session contract](OFFLINE-SESSIONS.md) defines remainder placement,
 zero-loop behavior, output-size guards and last-segment statistics. Its corrected

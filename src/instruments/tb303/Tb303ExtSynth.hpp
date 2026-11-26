@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cmath>
+#include <algorithm>
 
 struct Tb303ExtParams {
   int waveform = 0;          // 0=saw, 1=square
@@ -54,6 +55,13 @@ public:
     targetHz_ = noteToHz(params_.noteSemitones + params_.tuneSemitones);
   }
   void noteOff() { gate_ = false; }
+
+  // Live controller retuning without retriggering either envelope. Existing
+  // sequencer/decay callers retain their original noteOn behavior.
+  void setPitch(float noteSemis) {
+    params_.noteSemitones = noteSemis;
+    targetHz_ = noteToHz(noteSemis + params_.tuneSemitones);
+  }
 
   float process() {
     // Glide current frequency toward target

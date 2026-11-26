@@ -73,7 +73,7 @@ struct CliOptions {
   bool offlineSummaryEnabled = true;
 };
 
-enum class CliEntry { Legacy, BuildInfo, PythonTools, Stems, Hardware };
+enum class CliEntry { Legacy, BuildInfo, PythonTools, Stems, Hardware, Live };
 CliEntry selectCliEntry(int argc, const char* const argv[]);
 void printCliUsage(const char* executable, std::FILE* diagnostics = stderr);
 

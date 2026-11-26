@@ -1,0 +1,118 @@
+# Play the live acid voice
+
+`mam live midi` connects one explicitly selected MIDI input to a monophonic
+acid voice and one explicitly selected stereo audio output. It produces sound.
+It is a first keyboard-playing mode, separate from graph/session sequencing,
+offline renders and the read-only [hardware monitor](HARDWARE-DIAGNOSTICS.md).
+
+## Start a short session
+
+Build the default executable, then run the helper from the repository root:
+
+```sh
+bash tools/play_midi.sh
+```
+
+The helper saves a fresh inventory and build identity, then asks for the audio
+device `id` and MIDI source `unique_id`. An empty answer cancels. The second
+answer starts a 60-second session on channel 1 at -18 dB software gain. Start
+with low speaker/headphone volume. Play/release notes and use the pitch wheel;
+Ctrl-C stops early. The helper saves startup/final JSON Lines and stderr under
+ignored `build/live-midi-checks/`, retaining the final record after Ctrl-C.
+
+For a DIN keyboard through an interface, choose the interface's MIDI source.
+The keyboard needs no MIDI return connection. Output audio goes to the selected
+interface's speakers/headphones. Check current IDs using `mam hardware list`;
+do not assume an ID remains assigned to the same device after reconnecting.
+
+Equivalent explicit command, using **placeholder IDs** to replace:
+
+```sh
+./build/default/mam live midi --source-id 12345 --output-device-id 42 \
+  --seconds 60 --channel 1 --gain-db -18
+```
+
+Source and output IDs and duration are required. Source IDs are nonzero signed
+32-bit integers; audio IDs are nonzero unsigned 32-bit integers. Duration is
+1..300 seconds, channel 1..16 and gain -60..-6 dB. Help and invalid arguments
+never activate devices. There is no default-output fallback or MIDI transmission.
+
+## Keyboard behavior
+
+The voice uses MAM's existing TB303-style oscillator/filter in legacy mode,
+with a separate amplitude gate: 5 ms full-scale attack and 40 ms full-scale
+release slopes (lower velocities reach their targets sooner). The old sequencer
+ADSR/gate behavior is unchanged. This avoids treating its automatic gate as a
+keyboard note-off implementation. Output is softly limited and bounded by the
+selected gain, with the mono voice duplicated to stereo.
+
+| Input on selected channel | Result |
+| --- | --- |
+| Note-on | Most recently pressed note wins; velocity controls amplitude |
+| Note-off / zero-velocity note-on | Release that key; return to the newest remaining held/sustained note |
+| Repeated note-on for the same key | Count holds; matching releases are required |
+| Pitch bend | +/-2 semitones without retriggering the envelope |
+| CC64 | Sustain on at 64..127, off at 0..63 |
+| CC1 | Filter-envelope amount |
+| CC74 | Filter cutoff, 80..8000 Hz |
+| CC71 | Resonance, capped at 0.6 |
+| CC120 | Immediate all-sound-off panic |
+| CC123 | All notes off, respecting sustain |
+| CC121 | Reset mapped controllers and pitch; release sustain |
+| MIDI System Reset | Panic and reset mapped controllers |
+
+Other channels, unmapped controls, aftertouch and system messages are ignored
+and counted. SysEx payload is skipped by the decoder. No factory knob mapping
+is assumed. This mode is not polyphonic, MPE, MIDI-learn or a generic live rack
+host. Controller values are smoothed; pitch uses the voice's glide.
+
+## Timing and ownership
+
+CoreMIDI callbacks only decode/admit into the existing bounded inbox. One audio
+callback consumes up to 256 messages at each block start and owns all voice
+state. There is no second producer on the sequencer's SPSC command queue.
+Events keep admitted order but apply at block boundaries: packet host ticks
+are not mapped to individual audio frames. Very short notes entirely within
+one batch can be silent. Backlog adds blocks of delay; this is not a measured
+latency or sample-accurate scheduling claim.
+
+Any reported queue loss, stream discontinuity, malformed/interrupted MIDI,
+invalid audio buffer or nonfinite DSP latches a fault and silences the voice.
+The session stops rather than risking a lost note-off holding a note. A fresh
+session is needed after a fault. A stop request also silences subsequent blocks.
+The callback performs no JSON formatting or console/file I/O. Generated tests
+cover the shared device-free processing path, not all operating-system calls.
+
+## Device and session lifecycle
+
+The new path uses an explicitly selected HAL output at the device's current
+nominal sample rate. It does not set the hardware rate, buffer size or system
+default device. Startup reports the hardware rate/buffer separately from the
+AudioUnit's Float32 stereo client format and maximum callback capacity. An
+AudioUnit format is not a claim about converter bit depth.
+
+The control loop uses a wall-clock duration and a callback-progress watchdog.
+Only successful callbacks with nonzero frames count as progress; a one-second
+startup/stall window detects an output that never begins or stops calling back.
+It checks the selected endpoints and stops on disappearance or format/buffer
+change; there is no automatic restart or output substitution. Callback compute
+budget overruns are diagnostic observations, not measured driver underruns.
+Blocking OS setup/cleanup or output can exceed the requested window; this is
+not a hard process shutdown deadline.
+
+If AudioUnit disposal fails or an audio callback remains active after the cleanup
+wait, the CLI reports incomplete cleanup and retains its callback context until
+process exit. It deliberately avoids freeing memory a callback could still use.
+
+The DIN cable behind an interface cannot be monitored for physical presence.
+Unplugging only that cable may leave the interface endpoint available; use
+Ctrl-C or CC120 to stop a held note, and keep the session duration bounded.
+No active-sensing timeout or reconnect recovery is claimed.
+
+Local logs may contain device identifiers. Keep them ignored; public tests
+use generated input. A valid final record matters. Software tests and a
+completed callback session do not establish that a listener heard the output,
+that every hardware control works, or that end-to-end latency was measured.
+
+Next work: verify a physical session, then design timestamp-to-frame mapping,
+broader controller/voice support and recovery behavior with explicit evidence.

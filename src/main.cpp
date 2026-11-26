@@ -49,6 +49,8 @@
 #include "tools/BuildInfo.hpp"
 #include "app/CliOptions.hpp"
 #include "app/HardwareCli.hpp"
+#include "app/LiveMidiCli.hpp"
+#include "live/LiveMidiSession.hpp"
 #include "hardware/AudioDevices.hpp"
 #include "hardware/MidiDevices.hpp"
 #include "app/SessionPlayback.hpp"
@@ -610,6 +612,11 @@ int main(int argc, char** argv) {
         mam::hardware::discoverAudioDevices, mam::hardware::discoverMidiDevices,
         mam::hardware::monitorMidi};
     return mam::hardware::runHardwareCommand(arguments, services, std::cout, std::cerr);
+  }
+  if (entry == mam::app::CliEntry::Live) {
+    std::vector<std::string_view> arguments;
+    for (int index = 2; index < argc; ++index) arguments.emplace_back(argv[index]);
+    return mam::app::runLiveMidiCommand(arguments, mam::live::runLiveMidi, std::cout, std::cerr);
   }
   mam::app::CliOptions options;
   std::fprintf(stderr, "mam -- version %s starting up (revision %s)\n", mamVersion(), mamGitRevision());
