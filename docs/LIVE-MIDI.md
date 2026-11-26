@@ -196,4 +196,3 @@ continuously; this does not change the CLI's 1..300-second limit. Existing
 `live_started` CLI records remain preactivation reports for compatibility;
 the GUI's Running state confirms successful AudioUnit activation. Additional
 final fields include restart permission and renderer meter/control telemetry.
-

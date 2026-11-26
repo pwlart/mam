@@ -31,4 +31,3 @@ protocol ConsoleBackend: AnyObject, Sendable {
     func setParameter(_ id: Int, value: Float, completion: @escaping @Sendable (Bool) -> Void)
     func shutdown(_ completion: @escaping @Sendable () -> Void)
 }
-
