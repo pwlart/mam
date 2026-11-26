@@ -88,19 +88,21 @@ target_link_libraries(mam_app PUBLIC mam_render mam_session)
 # Hardware diagnostics are an input/control boundary, separate from rendering.
 # Parser/inbox and CLI tests do not create CoreAudio/CoreMIDI clients.
 add_library(mam_midi STATIC src/hardware/MidiDecoder.cpp src/hardware/MidiInbox.cpp)
+add_library(mam_midi_client STATIC src/hardware/ProcessMidiClient.cpp)
+target_link_libraries(mam_midi_client PRIVATE Threads::Threads "-framework CoreMIDI" "-framework CoreFoundation")
 add_library(mam_midi_report STATIC src/hardware/MidiReport.cpp)
 target_link_libraries(mam_midi_report PUBLIC mam_dependencies)
 add_library(mam_hardware_cli STATIC src/app/HardwareCli.cpp)
 target_link_libraries(mam_hardware_cli PUBLIC mam_dependencies)
 add_library(mam_hardware STATIC src/hardware/AudioDevices.cpp src/hardware/MidiDevices.cpp)
-target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_midi_report Threads::Threads
+target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_midi_client mam_midi_report Threads::Threads
     "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_hardware PRIVATE -fblocks)
 add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/LiveSessionWatchdog.cpp)
 target_link_libraries(mam_live_core PUBLIC mam_midi)
 add_library(mam_live_cli STATIC src/app/LiveMidiCli.cpp)
 add_library(mam_live_platform STATIC src/live/LiveMidiSession.cpp src/live/LiveSessionController.cpp src/live/LiveAudioBuffers.cpp)
-target_link_libraries(mam_live_platform PRIVATE mam_live_core mam_dependencies Threads::Threads
+target_link_libraries(mam_live_platform PRIVATE mam_live_core mam_midi_client mam_dependencies Threads::Threads
     "-framework AudioToolbox" "-framework AudioUnit" "-framework CoreAudio"
     "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_live_platform PRIVATE -fblocks)
@@ -161,7 +163,7 @@ add_custom_command(
 )
 add_custom_target(docs DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/docs/ParamTables.md)
 
-foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam_midi mam_midi_report mam_hardware_cli mam_hardware mam_live_core mam_live_cli mam_live_platform mam_console_bridge mam gen_params)
+foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam_midi mam_midi_client mam_midi_report mam_hardware_cli mam_hardware mam_live_core mam_live_cli mam_live_platform mam_console_bridge mam gen_params)
     mam_configure_target(${tgt})
 endforeach()
 

@@ -61,6 +61,13 @@ to an input or sends to a destination. Property failures remain visible as
 partial results. The monitor requires exactly one matching available source;
 it does not guess by a partial name or substitute another endpoint.
 
+Discovery and live/monitor sessions share one process-owned MIDI client.
+An inventory refresh does not dispose it: Apple's CoreMIDI API warns that
+disposing the last client can prevent subsequent creation in the same app.
+The OS releases it at process exit. Monitoring still disconnects and disposes
+its own input port; discovery never connects one. Failed client creation can be
+retried without caching an invalid handle.
+
 ## UR22C and Xboard 25 test procedure
 
 For a DIN cable from the keyboard's MIDI OUT to the interface's MIDI IN, select

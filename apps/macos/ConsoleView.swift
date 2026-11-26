@@ -66,7 +66,7 @@ struct ConsoleView: View {
                     Picker("Audio output", selection: Binding(get: { model.selection.audioUID ?? "" }, set: model.selectAudio)) {
                         Text("Choose an output…").tag("")
                         if let uid = model.selection.audioUID, model.inventory?.output(for: uid) == nil {
-                            Text("Saved output unavailable").tag(uid)
+                            Text(model.refreshing ? "Refreshing output…" : model.inventory?.audio.available == false ? "Audio service unavailable" : "Saved output unavailable").tag(uid)
                         }
                         ForEach(Array((model.inventory?.outputs ?? []).enumerated()), id: \.offset) { _, output in
                             Text(output.name).tag(output.uid)
@@ -78,12 +78,17 @@ struct ConsoleView: View {
                     Picker("MIDI input", selection: Binding(get: { model.selection.midiID ?? 0 }, set: model.selectMIDI)) {
                         Text("Choose an input…").tag(Int32(0))
                         if let id = model.selection.midiID, model.inventory?.input(for: id) == nil {
-                            Text("Saved input unavailable [\(id)]").tag(id)
+                            Text(model.refreshing ? "Refreshing input…" : model.inventory?.midi.available == false ? "MIDI service unavailable" : "Saved input unavailable").tag(id)
                         }
                         ForEach(Array((model.inventory?.inputs ?? []).enumerated()), id: \.offset) { _, input in
                             Text(input.displayName).tag(input.uniqueID)
                         }
                     }.labelsHidden().disabled(model.active || model.refreshing)
+                    if let id = model.selection.midiID {
+                        Text(verbatim: "Source ID: " + String(id))
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
                 HStack {
                     Button(action: model.refresh) { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -93,9 +98,11 @@ struct ConsoleView: View {
                 }
                 Text("Select your interface and keyboard input. Start with the interface volume low. Playback starts only when you press Start.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if let inventory = model.inventory, inventory.outputs.isEmpty || inventory.inputs.isEmpty {
-                    Label("Connect an audio output and a MIDI input, then refresh.", systemImage: "cable.connector")
-                        .font(.caption).foregroundStyle(Studio.blue)
+                if !model.connectionGuidance.isEmpty {
+                    Label {
+                        Text(model.connectionGuidance).fixedSize(horizontal: false, vertical: true)
+                    } icon: { Image(systemName: "cable.connector") }
+                    .font(.caption).foregroundStyle(Studio.blue)
                 }
             }
         }
@@ -136,7 +143,8 @@ struct ConsoleView: View {
                 }
                 HStack(spacing: 10) {
                     Button(action: model.start) { Label("Start", systemImage: "play.fill").frame(minWidth: 62) }
-                        .buttonStyle(.borderedProminent).tint(Studio.pink).disabled(!model.canStart)
+                        .buttonStyle(.borderedProminent).tint(model.canStart ? Studio.pink : Color.gray)
+                        .disabled(!model.canStart).opacity(model.canStart ? 1 : 0.45)
                         .keyboardShortcut(.space, modifiers: [])
                     Button(action: model.stop) { Label("Stop", systemImage: "stop.fill").frame(minWidth: 62) }
                         .disabled(!model.active || model.terminating).keyboardShortcut(".", modifiers: .command)
@@ -210,8 +218,10 @@ struct ConsoleView: View {
     private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.displayedError.isEmpty {
-                Label(model.displayedError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                Label {
+                    Text(model.displayedError).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .font(.callout).foregroundStyle(.orange)
             }
             HStack(spacing: 24) {
                 metric("MIDI messages", model.snapshot.renderer.messages)

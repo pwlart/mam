@@ -22,7 +22,7 @@ xcrun swiftc -swift-version 6 -parse-as-library -O -warnings-as-errors \
   -import-objc-header "$root/apps/macos/bridge/MAMBridge.h" \
   "$root"/apps/macos/*.swift \
   -L "$native" -lmam_console_bridge -lmam_live_platform -lmam_live_core \
-  -lmam_hardware -lmam_midi_report -lmam_midi -lc++ \
+  -lmam_hardware -lmam_midi_report -lmam_midi_client -lmam_midi -lc++ \
   -framework AudioToolbox -framework AudioUnit -framework CoreAudio \
   -framework CoreMIDI -framework CoreFoundation \
   -o "$app/Contents/MacOS/MAMConsole"

@@ -45,20 +45,67 @@ struct MIDIInput: Decodable, Identifiable, Sendable {
 }
 
 struct ConsoleInventory: Decodable, Sendable {
+    struct Issue: Decodable, Sendable {
+        let operation: String?
+        let osStatus: Int32?
+        let reason: String?
+        enum CodingKeys: String, CodingKey { case operation, reason, osStatus = "os_status" }
+        var detail: String {
+            let name = operation ?? "Discovery"
+            if let osStatus { return "\(name) failed: \(String(osStatus))" }
+            if let reason, !reason.isEmpty { return "\(name): \(reason)" }
+            return name
+        }
+    }
     struct Audio: Decodable, Sendable {
         let devices: [AudioOutput]
         let defaultOutputDeviceID: UInt32?
         let status: String
+        let errors: [Issue]
+        var available: Bool { status == "ok" || status == "partial" }
         enum CodingKeys: String, CodingKey {
-            case devices, status, defaultOutputDeviceID = "default_output_device_id"
+            case devices, status, errors, defaultOutputDeviceID = "default_output_device_id"
+        }
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            devices = try box.decodeIfPresent([AudioOutput].self, forKey: .devices) ?? []
+            defaultOutputDeviceID = try box.decodeIfPresent(UInt32.self, forKey: .defaultOutputDeviceID)
+            status = try box.decodeIfPresent(String.self, forKey: .status) ?? "error"
+            errors = try box.decodeIfPresent([Issue].self, forKey: .errors) ?? []
         }
     }
-    struct MIDI: Decodable, Sendable { let sources: [MIDIInput]; let status: String }
+    struct MIDI: Decodable, Sendable {
+        let sources: [MIDIInput]
+        let status: String
+        let errors: [Issue]
+        var available: Bool { status == "ok" || status == "partial" }
+        enum CodingKeys: String, CodingKey { case sources, status, errors }
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            sources = try box.decodeIfPresent([MIDIInput].self, forKey: .sources) ?? []
+            status = try box.decodeIfPresent(String.self, forKey: .status) ?? "error"
+            errors = try box.decodeIfPresent([Issue].self, forKey: .errors) ?? []
+        }
+    }
     let audio: Audio
     let midi: MIDI
-    var outputs: [AudioOutput] { audio.devices.filter(\.usable) }
-    var inputs: [MIDIInput] { midi.sources.filter(\.usable) }
+    // Partial property failures may leave healthy endpoints. A failed or
+    // unknown service status never authorizes cached rows to start playback.
+    var outputs: [AudioOutput] { audio.available ? audio.devices.filter(\.usable) : [] }
+    var inputs: [MIDIInput] { midi.available ? midi.sources.filter(\.usable) : [] }
     var hasServiceError: Bool { audio.status != "ok" || midi.status != "ok" }
+    var diagnosticSummary: String {
+        var lines: [String] = []
+        if audio.status != "ok" {
+            lines.append(audio.available ? "Some audio properties are unavailable." : "Audio service unavailable.")
+            lines.append(contentsOf: audio.errors.prefix(3).map(\.detail))
+        }
+        if midi.status != "ok" {
+            lines.append(midi.available ? "Some MIDI properties are unavailable." : "MIDI service unavailable.")
+            lines.append(contentsOf: midi.errors.prefix(3).map(\.detail))
+        }
+        return lines.joined(separator: "\n")
+    }
 
     func output(for uid: String?) -> AudioOutput? {
         let matches = outputs.filter { $0.uid == uid }

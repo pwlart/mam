@@ -14,6 +14,14 @@ cleanup run on the worker. Only successful audio activation publishes Running.
 The CLI uses the same service, retaining finite duration and Ctrl-C handling in
 its own wrapper. The GUI uses explicit Stop, and can run continuously.
 
+CoreMIDI client ownership belongs to the process, not an inventory scan or a
+playing session. Discovery, input monitoring and live playback share one lazily
+created client. Successful creation is serialized and retained until process
+exit; a failed creation leaves no cached handle and can be retried. Individual
+sessions still disconnect and dispose their own input ports and callback state.
+This follows Apple's warning that disposing an app's final MIDI client can
+make subsequent client creation fail for that application.
+
 Idle/Stopped/Failed can start only when cleanup permits it. Preparing and
 Running can receive stop requests; Stopping must finish cleanup before reuse.
 OS calls can block: cancellation is cooperative and does not promise a hard
@@ -96,6 +104,7 @@ release, controls, start/stop and app quit; software checks cannot accept it.
 ## References
 
 - [Swift and C++ build setup](https://www.swift.org/documentation/cxx-interop/project-build-setup/)
+- [Apple MIDI client lifetime](https://developer.apple.com/documentation/coremidi/midiclientdispose(_:))
 - [gRPC Swift 2](https://www.swift.org/blog/grpc-swift-2/)
 - [Cap'n Proto language implementations](https://capnproto.org/otherlang.html)
 - [Engine contract](ENGINE-CONTRACT.md) and [roadmap](ROADMAP.md)

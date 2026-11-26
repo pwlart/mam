@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 285 native CTest cases: 252 doctest units and 33
+The current development suite has 289 native CTest cases: 256 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -114,6 +114,11 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   Independent GUI parameter slots, gain smoothing, bounded Panic and meters
   have generated/concurrent tests; the callback allocation probe includes a
   full 1,023-message Panic drain and parameter requests.
+- Process MIDI-client tests inject creation and cover repeated/concurrent
+  acquisition, failed creation retry and invalid handles without calling the
+  platform. Swift recovery fixtures reject stale inventory, preserve missing
+  saved identities, distinguish service failures and restore Start only after
+  valid discovery. Actual CoreMIDI discovery/startup remains a separate check.
 - `bash tools/test_console.sh` separately builds/runs Swift console fixtures
   without a device. `bash tools/build_console.sh` builds the app; its Swift 6
   compiler enforces actor/sendability checks. These do not establish hardware

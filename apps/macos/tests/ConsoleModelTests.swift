@@ -76,6 +76,19 @@ struct ConsoleModelTests {
             try expect(devices.outputs.count == 1 && devices.inputs.count == 1, "Property failure hid valid devices")
             try expect(devices.hasServiceError, "Partial service status was lost")
             try expect(devices.output(for: "") == nil && devices.input(for: 0) == nil, "Unknown fields became usable")
+            try expect(DeviceSelection(audioUID: "interface-a", midiID: -42).canStart(in: devices), "Unrelated partial property error disabled healthy endpoints")
+        }
+        try test("failed and unknown discovery services reject stale endpoint rows") {
+            let original = try inventory()
+            try expect(original.inputs.count == 1, "Fixture has no source")
+            for status in ["error", "unrecognized"] {
+                let json = """
+                {"audio":{"status":"ok","devices":[]},"midi":{"status":"\(status)","sources":[{"unique_id":-42,"display_name":"Stale source","offline":false}],"errors":[{"operation":"MIDIClientCreate","os_status":-2}]}}
+                """
+                let devices = try JSONDecoder().decode(ConsoleInventory.self, from: Data(json.utf8))
+                try expect(devices.inputs.isEmpty && !devices.midi.available, "Unusable service exposed stale input")
+                try expect(devices.diagnosticSummary.contains("MIDIClientCreate failed: -2"), "Native error detail was lost")
+            }
         }
         try test("preferences round trip signed MIDI ID and stable audio UID") {
             let preferences = ConsolePreferences(defaults: MemoryPreferences())

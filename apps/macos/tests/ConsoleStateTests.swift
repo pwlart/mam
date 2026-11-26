@@ -13,8 +13,11 @@ private final class TestPreferences: PreferencesStore {
     func removeObject(forKey key: String) { values.removeValue(forKey: key) }
 }
 
-private func fixtureInventory() throws -> ConsoleInventory {
-    let json = #"{"audio":{"status":"ok","default_output_device_id":214,"devices":[{"id":214,"uid":"test-stable-interface","name":"Test output","alive":true,"output":{"channels":2}}]},"midi":{"status":"ok","sources":[{"unique_id":-815,"display_name":"Test input","offline":false}]}}"#
+private func fixtureInventory(midiStatus: String = "ok", sourceID: Int32 = -815) throws -> ConsoleInventory {
+    let errors = midiStatus == "error" ? #", "errors":[{"operation":"MIDIClientCreate","os_status":-2}]"# : ""
+    let json = """
+    {"audio":{"status":"ok","default_output_device_id":214,"devices":[{"id":214,"uid":"test-stable-interface","name":"Test output","alive":true,"output":{"channels":2}}]},"midi":{"status":"\(midiStatus)","sources":[{"unique_id":\(sourceID),"display_name":"Test input","offline":false}]\(errors)}}
+    """
     return try JSONDecoder().decode(ConsoleInventory.self, from: Data(json.utf8))
 }
 
@@ -31,12 +34,15 @@ private func fixtureParameters() -> ParameterCatalog {
 // Each completion remains under test control until an explicit delivery.
 private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     typealias SnapshotReply = @Sendable (Result<EngineSnapshot, ConsoleFailure>) -> Void
+    typealias InventoryReply = @Sendable (Result<ConsoleInventory, ConsoleFailure>) -> Void
     private let lock = NSLock()
     private let devices: ConsoleInventory
     private let definitions: ParameterCatalog
     private var requests: [SessionRequest] = []
     private var starts: [@Sendable (Bool) -> Void] = []
     private var snapshots: [SnapshotReply] = []
+    private var inventories: [InventoryReply] = []
+    private var holdInventories = false
     private var shutdowns: [@Sendable () -> Void] = []
     private var eventLog: [String] = []
     private var snapshotsRequested = 0
@@ -54,9 +60,15 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     var stopCount: Int { locked { stopsRequested } }
     var shutdownCount: Int { locked { shutdowns.count } }
     var events: [String] { locked { eventLog } }
+    var pendingInventories: Int { locked { inventories.count } }
+    func holdInventory() { locked { holdInventories = true } }
 
-    func inventory(_ completion: @escaping @Sendable (Result<ConsoleInventory, ConsoleFailure>) -> Void) {
-        completion(.success(devices))
+    func inventory(_ completion: @escaping InventoryReply) {
+        let immediate = locked {
+            if holdInventories { inventories.append(completion); return false }
+            return true
+        }
+        if immediate { completion(.success(devices)) }
     }
     func parameters(_ completion: @escaping @Sendable (Result<ParameterCatalog, ConsoleFailure>) -> Void) {
         completion(.success(definitions))
@@ -81,14 +93,20 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         guard let reply else { throw StateTestFailure(message: "No pending Start to acknowledge") }
         reply(accepted)
     }
-    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true) throws {
+    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true, error: String = "") throws {
         let reply = locked { snapshots.isEmpty ? nil : snapshots.removeFirst() }
         guard let reply else { throw StateTestFailure(message: "No pending snapshot to deliver") }
         var snapshot = EngineSnapshot()
         snapshot.state = state
         snapshot.restartAllowed = restartAllowed
         snapshot.audioStarted = state == .running
+        snapshot.error = error
         reply(.success(snapshot))
+    }
+    func deliverInventory(_ result: Result<ConsoleInventory, ConsoleFailure>) throws {
+        let reply = locked { inventories.isEmpty ? nil : inventories.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending inventory to deliver") }
+        reply(result)
     }
     func finishShutdown() throws {
         let reply = locked { shutdowns.isEmpty ? nil : shutdowns.removeFirst() }
@@ -219,6 +237,58 @@ struct ConsoleStateTests {
             try backend.finishShutdown()
             try await until("native shutdown completion delivered") { completion.finished }
             try require(model.snapshot.state == .idle && model.terminating, "Late response changed the closing UI state")
+        }
+
+        try await test("failed refresh invalidates cached devices until a successful retry without autoplay") {
+            let (model, backend) = try await readyModel()
+            let selected = model.selection
+            backend.holdInventory()
+            model.refresh()
+            try require(model.refreshing && model.inventory == nil && !model.canStart, "Refresh retained playable stale inventory")
+            model.start()
+            try require(backend.startRequests.isEmpty, "Start raced an outstanding inventory")
+            try backend.deliverInventory(.failure(ConsoleFailure(message: "Inventory transport failed")))
+            try await until("failed refresh consumed") { !model.refreshing }
+            try require(model.inventory == nil && !model.canStart && model.selection == selected, "Failed refresh retained stale endpoints or lost saved identities")
+            try require(model.displayedError.contains("Inventory transport failed"), "Refresh failure was hidden")
+            model.refresh()
+            try backend.deliverInventory(.success(try fixtureInventory()))
+            try await until("recovered inventory consumed") { !model.refreshing && model.canStart }
+            try require(model.selection == selected && model.displayedError.isEmpty, "Recovery retained a stale discovery error or replaced saved identity")
+            try require(backend.startRequests.isEmpty, "Recovery activated playback automatically")
+        }
+
+        try await test("fatal MIDI discovery cannot use supplied stale rows and reports native failure") {
+            let (model, backend) = try await readyModel()
+            backend.holdInventory()
+            model.refresh()
+            try backend.deliverInventory(.success(try fixtureInventory(midiStatus: "error")))
+            try await until("service failure consumed") { !model.refreshing }
+            try require(!model.canStart && model.inventory?.inputs.isEmpty == true, "Fatal service result admitted stale MIDI rows")
+            try require(model.displayedError.contains("MIDI service unavailable") && model.displayedError.contains("MIDIClientCreate failed: -2"), "Native discovery reason was lost")
+            try require(model.connectionGuidance.contains("does not establish"), "Service error was described as a disconnected keyboard")
+        }
+
+        try await test("missing saved input stays selected and needs explicit replacement") {
+            let (model, backend) = try await readyModel()
+            backend.holdInventory()
+            model.refresh()
+            try backend.deliverInventory(.success(try fixtureInventory(sourceID: -923)))
+            try await until("changed endpoint inventory consumed") { !model.refreshing }
+            try require(model.selection.midiID == -815 && !model.canStart, "Missing saved source fell back to a different input")
+            try require(model.connectionGuidance.contains("saved MIDI input"), "Missing source was not distinguished from service failure")
+            model.selectMIDI(-923)
+            try require(model.canStart && backend.startRequests.isEmpty, "Explicit replacement was not admitted or activated audio")
+        }
+
+        try await test("new Start clears the previous session error while awaiting fresh status") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.failed, error: "Previous MIDI startup failed")
+            try await until("previous failure consumed") { model.snapshot.state == .failed }
+            try require(model.displayedError.contains("Previous MIDI startup failed"), "Last session error was hidden")
+            model.start()
+            try require(model.pendingStart && model.displayedError.isEmpty, "A previous error appeared as the new Start outcome")
         }
 
         print("\(passed) device-free console lifecycle cases passed")

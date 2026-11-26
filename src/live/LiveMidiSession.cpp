@@ -1,6 +1,7 @@
 #include "LiveMidiSession.hpp"
 #include "LiveMidiRenderer.hpp"
 #include "LiveSessionController.hpp"
+#include "../hardware/ProcessMidiClient.hpp"
 #include "LiveAudioBuffers.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
@@ -247,7 +248,6 @@ struct Connection {
     std::shared_ptr<State> state = std::make_shared<State>();
     std::unique_ptr<AudioContext> context = std::make_unique<AudioContext>(AudioContext{state});
     AudioUnit unit = nullptr;
-    MIDIClientRef client = 0;
     MIDIPortRef port = 0;
     MIDIEndpointRef source = 0;
     bool midiConnected = false;
@@ -277,7 +277,6 @@ struct Connection {
             midiConnected = false;
         }
         if (port) { remember("MIDIPortDispose", MIDIPortDispose(port)); port = 0; }
-        if (client) { remember("MIDIClientDispose", MIDIClientDispose(client)); client = 0; }
         bool disposed = true;
         if (unit) {
             if (audioStartAttempted) remember("AudioOutputUnitStop", AudioOutputUnitStop(unit));
@@ -395,7 +394,8 @@ AudioStreamBasicDescription prepareAudio(Connection& connection, const DeviceSna
 }
 
 void prepareMidi(Connection& connection, int32_t uniqueId) {
-    check(MIDIClientCreate(CFSTR("MAM live MIDI"), nullptr, nullptr, &connection.client), "MIDIClientCreate");
+    const auto client = hardware::processMidiClient();
+    check(client.status, "MIDIClientCreate");
     size_t matches = 0;
     for (ItemCount i = 0, count = MIDIGetNumberOfSources(); i < count; ++i) {
         const auto source = MIDIGetSource(i);
@@ -408,7 +408,7 @@ void prepareMidi(Connection& connection, int32_t uniqueId) {
     if (matches != 1) throw std::runtime_error(matches == 0 ? "MIDI source ID not found" : "MIDI source ID is ambiguous");
     if (!sourcePresent(connection.source, uniqueId)) throw std::runtime_error("Selected MIDI source is unavailable");
     const auto state = connection.state;
-    check(MIDIInputPortCreateWithBlock(connection.client, CFSTR("MAM live notes"), &connection.port,
+    check(MIDIInputPortCreateWithBlock(client.client, CFSTR("MAM live notes"), &connection.port,
         ^(const MIDIPacketList* packets, void*) { receiveMidi(state, packets); }), "MIDIInputPortCreateWithBlock");
     check(MIDIPortConnectSource(connection.port, connection.source, nullptr), "MIDIPortConnectSource");
     connection.midiConnected = true;

@@ -1,6 +1,7 @@
 #include "MidiDevices.hpp"
 #include "MidiInbox.hpp"
 #include "MidiReport.hpp"
+#include "ProcessMidiClient.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
@@ -76,16 +77,6 @@ Json endpointDescription(MIDIEndpointRef endpoint, Json& errors) {
     return result;
 }
 
-// A CLI command creates one client and disposes it on exit. CoreMIDI discourages
-// repeated last-client disposal/recreation within the same long-lived process.
-struct Client {
-    MIDIClientRef value = 0;
-    ~Client() { if (value) MIDIClientDispose(value); }
-    Client() = default;
-    Client(const Client&) = delete;
-    Client& operator=(const Client&) = delete;
-};
-
 struct MonitorState {
     MidiInbox inbox;
     std::atomic<bool> accepting{false};
@@ -109,7 +100,6 @@ void receivePackets(const std::shared_ptr<MonitorState>& state,
 
 struct Connection {
     std::shared_ptr<MonitorState> state = std::make_shared<MonitorState>();
-    MIDIClientRef client = 0;
     MIDIPortRef port = 0;
     MIDIEndpointRef source = 0;
     bool connected = false;
@@ -130,7 +120,6 @@ struct Connection {
             connected = false;
         }
         if (port) { remember("MIDIPortDispose", MIDIPortDispose(port)); port = 0; }
-        if (client) { remember("MIDIClientDispose", MIDIClientDispose(client)); client = 0; }
     }
 };
 
@@ -174,10 +163,9 @@ Json discoverMidiDevices() {
     Json result = {{"status", "ok"}, {"sources", Json::array()}, {"destinations", Json::array()},
                    {"errors", Json::array()}};
     auto& errors = result["errors"];
-    Client client;
-    const auto error = MIDIClientCreate(CFSTR("MAM read-only MIDI discovery"), nullptr, nullptr, &client.value);
-    if (error != noErr) {
-        addError(errors, 0, "MIDIClientCreate", error);
+    const auto client = processMidiClient();
+    if (client.status != noErr) {
+        addError(errors, 0, "MIDIClientCreate", client.status);
         result["status"] = "error";
         return result;
     }
@@ -205,8 +193,8 @@ int monitorMidi(int32_t sourceUniqueId, double seconds,
     }
     try {
         Connection connection;
-        auto error = MIDIClientCreate(CFSTR("MAM read-only MIDI monitor"), nullptr, nullptr, &connection.client);
-        if (error != noErr) throw std::runtime_error("MIDIClientCreate failed: " + std::to_string(error));
+        const auto client = processMidiClient();
+        if (client.status != noErr) throw std::runtime_error("MIDIClientCreate failed: " + std::to_string(client.status));
         size_t matches = 0;
         const auto count = MIDIGetNumberOfSources();
         for (ItemCount index = 0; index < count; ++index) {
@@ -226,7 +214,7 @@ int monitorMidi(int32_t sourceUniqueId, double seconds,
         // callback state alive even if a callback overlaps disconnect/disposal.
         // This MIDI 1 byte-stream API avoids claiming MIDI 2/UMP interpretation.
         const auto state = connection.state;
-        error = MIDIInputPortCreateWithBlock(connection.client, CFSTR("MAM input monitor"), &connection.port,
+        auto error = MIDIInputPortCreateWithBlock(client.client, CFSTR("MAM input monitor"), &connection.port,
             ^(const MIDIPacketList* packets, void*) { receivePackets(state, packets); });
         if (error != noErr) throw std::runtime_error("MIDIInputPortCreateWithBlock failed: " + std::to_string(error));
         InterruptScope signalScope;

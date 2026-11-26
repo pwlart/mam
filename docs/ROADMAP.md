@@ -32,6 +32,11 @@ sound/timing changes, with explicit target dependencies and local validation.
   validated portable presets have generated tests. Initial preset values are
   admitted before activation. The console uses a replaceable in-process
   adapter; its hardware audition and supervised RPC transport remain open.
+- Corrected CoreMIDI lifetime for the long-lived console: discovery, monitoring
+  and live sessions retain one shared successful client until process exit.
+  Failed discovery invalidates stale UI inventory and shows service diagnostics.
+  Repeated refresh and a running UR22C session with incoming notes were observed;
+  this does not complete broader device recovery or listening acceptance.
 - Added read-only hardware discovery and a timed MIDI 1 input monitor, with
   explicit source IDs, bounded buffering and loss/discontinuity reporting.
   Generated decoder/concurrency/CLI tests do not establish physical-device

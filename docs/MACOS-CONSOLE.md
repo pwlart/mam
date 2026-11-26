@@ -44,6 +44,15 @@ sources and no saved choice, an explicit selection is required. Refresh while
 stopped to discover connections. Changing/removing a running device fails the
 session; there is no automatic reconnect.
 
+If an older console shows `MIDIClientCreate failed: -2` after discovery or a
+refresh, quit it and rebuild/reopen with the client-lifetime fix. The earlier
+version disposed its last CoreMIDI client after scanning, which Apple documents
+can prevent subsequent client creation in that process. The corrected app
+keeps one process-owned client and disposes only session ports when stopping.
+This does not require changing macOS permissions or restarting MIDI services.
+If discovery still fails, its operation and OSStatus remain visible; report
+those details rather than assuming the keyboard is disconnected.
+
 ## What readings mean
 
 Meters show the most recent completed block's channel sample peaks, refreshed

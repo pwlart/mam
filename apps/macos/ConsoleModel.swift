@@ -36,7 +36,7 @@ final class ConsoleModel: ObservableObject {
 
     var active: Bool { snapshot.state.active || pendingStart || terminating }
     var canStart: Bool {
-        !active && snapshot.restartAllowed && (1...16).contains(channel) &&
+        !active && !refreshing && snapshot.restartAllowed && (1...16).contains(channel) &&
         makePreset().valid(for: parameters) && validControlMap &&
         inventory.map { selection.canStart(in: $0) } == true
     }
@@ -47,6 +47,25 @@ final class ConsoleModel: ObservableObject {
     var displayedError: String {
         let messages = [snapshot.error, message, inventoryMessage].filter { !$0.isEmpty }
         return messages.joined(separator: "\n")
+    }
+    var connectionGuidance: String {
+        if refreshing { return "Refreshing audio and MIDI devices…" }
+        guard let inventory else {
+            return inventoryMessage.isEmpty ? "Refresh to discover audio and MIDI devices." : "Device discovery failed. Refresh to retry."
+        }
+        if !inventory.audio.available || !inventory.midi.available {
+            return "Device service access failed. This does not establish that the keyboard is disconnected. Refresh to retry; if it persists, quit and reopen MAM."
+        }
+        if let uid = selection.audioUID, inventory.output(for: uid) == nil {
+            return "The saved audio output is not currently available. Reconnect it and refresh, or select another output explicitly."
+        }
+        if let id = selection.midiID, inventory.input(for: id) == nil {
+            return "The saved MIDI input is not currently available. Reconnect it and refresh, or select another input explicitly."
+        }
+        if inventory.outputs.isEmpty || inventory.inputs.isEmpty {
+            return "Connect an audio output and a MIDI input, then refresh."
+        }
+        return ""
     }
 
     func load() {
@@ -70,6 +89,10 @@ final class ConsoleModel: ObservableObject {
     func refresh() {
         guard !refreshing, !active else { return }
         refreshing = true
+        // Once a new inventory is requested, old endpoint presence cannot
+        // authorize Start if this request fails or is still in flight.
+        inventory = nil
+        inventoryMessage = ""
         backend.inventory { [weak self] result in
             Task { @MainActor in
                 guard let self, !self.terminating else { return }
@@ -78,9 +101,10 @@ final class ConsoleModel: ObservableObject {
                 case .success(let inventory):
                     self.inventory = inventory
                     self.selection.resolveInitialChoices(in: inventory)
-                    self.inventoryMessage = inventory.hasServiceError
-                        ? "Some audio or MIDI information is unavailable. Check the connection and refresh devices." : ""
-                case .failure(let failure): self.inventoryMessage = failure.message
+                    self.inventoryMessage = inventory.diagnosticSummary
+                case .failure(let failure):
+                    self.inventory = nil
+                    self.inventoryMessage = failure.message
                 }
             }
         }
@@ -105,6 +129,7 @@ final class ConsoleModel: ObservableObject {
         startAcknowledged = false
         stateEpoch &+= 1
         message = ""
+        snapshot.error = ""
         editingParameters.removeAll()
         pendingParameters.removeAll()
         preferences.save(selection)
