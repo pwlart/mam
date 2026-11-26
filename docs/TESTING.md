@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 261 native CTest cases: 229 doctest units and 32
+The current development suite has 262 native CTest cases: 229 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -103,6 +103,10 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   oversized buffer tails. CLI fakes/help regressions prove invalid invocations
   never activate services. These tests do not start HAL/CoreMIDI or verify
   physical key-to-sound latency, disconnect recovery or listener acceptance.
+- A standalone Graph consumer includes `Graph.hpp` first and links only
+  `mam_core`. Literal generated samples exercise ordinary/prepared processing,
+  event lookup, invalidation, diagnostics and default arguments. Prepared move
+  construction and assignment retain short/long IDs after source destruction.
 - Standalone factory and session consumers include their public header first
   and link only `mam_nodes` or `mam_session_runtime`. They exercise construction,
   destruction, moved methods and default arguments without borrowing the

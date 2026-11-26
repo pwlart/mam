@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
 #include "core/Graph.hpp"
+#include "core/DelayNode.hpp"
+#include "core/CompressorNode.hpp"
+#include "core/MeterNode.hpp"
+#include "core/SpectralDuckerNode.hpp"
 #include "AllocationWatch.hpp"
 #include <array>
 #include <limits>

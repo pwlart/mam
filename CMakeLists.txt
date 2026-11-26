@@ -43,6 +43,7 @@ add_library(mam_core STATIC
     src/core/RationalFrameClock.cpp
     src/offline/TransportGenerator.cpp
     src/core/Graph.hpp
+    src/core/Graph.cpp
     src/core/AudioBuffer.hpp
     src/core/Command.hpp
     src/core/JobPool.hpp

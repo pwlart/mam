@@ -32,7 +32,8 @@ instantiation contract replaces them. Their surrounding non-template lifecycle
 or planning methods may move independently.
 
 An `.inl` file is still included implementation, not a compiled boundary.
-`PreparedGraph.inl` contains non-template Graph methods and can move with them.
+Graph's former `PreparedGraph.inl` methods now live in `Graph.cpp` with the
+ordinary routing implementation; the included implementation file is removed.
 Small `NoiseRandom` arithmetic can remain inline; a larger implementation move
 must preserve its documented integer stream and seed derivation. Measure any
 performance claim separately from the organizational change.
@@ -52,10 +53,11 @@ performance claim separately from the organizational change.
    including the then-known loop-placement defects. The later
    [offline session correction](OFFLINE-SESSIONS.md) is a separate behavior
    patch; session planning and timing integration remain open.
-3. **Graph implementation.** Move preparation, topology, event lookup and
-   routing methods from `Graph.hpp` and `PreparedGraph.inl` into `Graph.cpp`.
-   Preserve prepared-state invalidation, move behavior and the exact ordering
-   of DSP calls and floating-point sums.
+3. **Graph implementation.** `Graph.cpp` now owns preparation, topology, event
+   lookup, routing and diagnostic methods in `mam_core`. `Graph.hpp` keeps the
+   interface, owned state and small accessors. Prepared-state invalidation,
+   implicit moves and exact DSP/summation ordering are preserved. This move
+   does not change offline cycle/unknown-link fallback or mixer sink policy.
 4. **Realtime renderer and device adapters.** Move ordinary graph/session
    renderer methods into source files, retaining the required queue-adapter
    templates. Keep the device-free `renderBlock` path shared with the callback;
@@ -69,15 +71,15 @@ recombining application orchestration with DSP.
 
 ## Target ownership
 
-The factory and offline session boundaries are implemented; Graph and realtime
-extractions remain open. Listing a header in a CMake target does not give that
+The factory, offline session and Graph boundaries are implemented; realtime
+renderer extractions remain open. Listing a header in a CMake target does not give that
 target ownership of every inline implementation compiled by consumers.
 
 | Responsibility | Ownership and allowed dependencies |
 | --- | --- |
 | Timing mathematics and basic engine contracts | Pure timing/core code; no device, file, renderer or application dependency |
 | Instruments and effects | DSP implementation with core contracts; no CLI or device activation |
-| Graph preparation and routing | Core/graph implementation with the node and effect contracts it uses |
+| Graph preparation and routing | `mam_core`: compiled `Graph.cpp`, using header-only core effects internally |
 | Node factory | `mam_nodes`: public `mam_core`; private `mam_dsp` and `mam_io` |
 | Pure rack planning | `mam_session`: public `mam_core`; no session runtime or factory dependency |
 | Offline session assembly | `mam_session_runtime`: public `mam_core`; private `mam_nodes` |
@@ -124,6 +126,21 @@ A portable mathematics target and its tests do not make the application or
 offline renderer portable. Retain the normal application's platform checks
 until file/device dependencies have been separated and actual rendering is
 verified on another platform.
+
+Graph consumers now link `mam_core` (or a target that publicly brings it in).
+`Graph.hpp` retains complete owned `Node`, `MixerNode` and configuration types,
+with only forward declarations for cached effect pointers. Callers that create
+an effect include that effect's own header; they cannot rely on Graph's former
+transitive includes. No destructor or custom move was introduced: member order
+and implicit move behavior stay intact. Prepared event keys borrow node ID
+storage, which moves together with its owning node vector.
+
+The `linkage.graph` consumer includes `Graph.hpp` first and links only
+`mam_core`. Generated literal samples check normal/prepared output, event lookup,
+invalidation/repreparation and diagnostics. Prepared move construction and
+assignment are exercised after destroying their source owners, with both short
+and long IDs. This proves the tested ownership/link boundaries, not portable
+audio I/O or universal realtime safety.
 
 ## Ownership and lifetime checks during moves
 

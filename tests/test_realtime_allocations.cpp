@@ -1,5 +1,6 @@
 #include "AllocationWatch.hpp"
 #include "core/NodeFactory.hpp"
+#include "core/DelayNode.hpp"
 #include "realtime/RealtimeGraphRenderer.hpp"
 #include "realtime/RealtimeSessionRenderer.hpp"
 #include <doctest/doctest.h>

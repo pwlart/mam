@@ -36,6 +36,13 @@ doctest_discover_tests(mam_tests TEST_PREFIX "unit." PROPERTIES TIMEOUT 30 LABEL
 
 # Keep these consumers independent of mam_render/mam_app: their link closure
 # checks the owning library instead of accidentally borrowing aggregate edges.
+add_executable(mam_graph_consumer graph_consumer.cpp)
+target_include_directories(mam_graph_consumer PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(mam_graph_consumer PRIVATE mam_core)
+mam_configure_target(mam_graph_consumer)
+add_test(NAME linkage.graph COMMAND mam_graph_consumer)
+set_tests_properties(linkage.graph PROPERTIES TIMEOUT 10 LABELS integration)
+
 add_executable(mam_node_factory_consumer node_factory_consumer.cpp)
 target_include_directories(mam_node_factory_consumer PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(mam_node_factory_consumer PRIVATE mam_nodes)

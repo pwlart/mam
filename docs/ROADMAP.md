@@ -52,6 +52,11 @@ sound/timing changes, with explicit target dependencies and local validation.
   `mam_nodes` and `mam_session_runtime` targets. Public headers retain their
   declarations/value types; isolated consumers verify implementation link
   dependencies. The extraction preserves existing sound and timing behavior.
+- Moved ordinary Graph and prepared-graph implementation into `Graph.cpp` in
+  `mam_core`, retaining the small header accessors. A Graph-first consumer links
+  only its owning library and verifies prepared move construction/assignment
+  and ID lifetime. Routing/summation/timing and legacy topology policy remain
+  unchanged; Graph's structural extraction does not close the validation item.
 - Corrected offline session repetition in a separate behavior patch: complete
   interleaved frames are concatenated without overlap and remainder frames are
   retained. Output-size guards precede allocation; the existing reset, hard-tail
@@ -106,9 +111,10 @@ proceed ahead of the offline planning sequence below.
    live timing claim; do not migrate only one rounding site.
 3. Reject invalid offline graph topology consistently, with actionable errors.
    Then repair manual crossfader automation in its own behavior patch.
-4. Continue mechanical Graph and realtime implementation extraction separately,
+4. Continue mechanical realtime renderer implementation extraction separately,
    following [C++ boundaries](CPP-BOUNDARIES.md). Keep templates and deliberately
    small inline primitives in headers; preserve PCM in extraction commits.
+   The compiled Graph boundary is complete; device-adapter isolation remains.
 
 Realtime hardware verification remains P0 alongside this software sequence;
 it requires a device session and cannot be replaced by offline regressions.

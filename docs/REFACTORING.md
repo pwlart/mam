@@ -277,6 +277,31 @@ still require opt-in hardware verification; the generated tests do not prove
 them. The Python preset was not rerun. Source/history scans, repository hygiene
 and shell syntax checks pass; no production audio or physical playback changes.
 
+## Twelfth slice: compiled Graph implementation
+
+Ordinary Graph methods and the former `PreparedGraph.inl` implementation now
+compile once in `src/core/Graph.cpp`, owned by `mam_core`. Thirty methods move;
+six small accessors stay inline. The public header falls from 528 to 187 lines
+and retains the complete owned types and member declarations. The `.inl` file
+is removed. Concrete effect dependencies are explicit in the implementation;
+callers constructing effects include their respective headers directly.
+
+This is a mechanical boundary change. Method bodies, summation order,
+preparation invalidation, default arguments and implicit special members are
+preserved. In particular, no destructor suppresses generated moves. Prepared
+event lookup borrows node-ID strings whose owning vector moves with the graph.
+Offline topology fallback, mixer sink fallback and diagnostic behavior remain
+unchanged; those policies are separate behavior work.
+
+Graph users link `mam_core`, or an existing aggregate/assembly target that
+brings it in. The isolated `linkage.graph` executable includes Graph's header
+first and links only `mam_core`, checking literal routed audio, events,
+diagnostics and invalidation. Both prepared move construction and assignment
+are exercised with short/long IDs after source owners have been destroyed.
+Saved-build generated PCM comparisons cover graph effects/noise/controls,
+serial and worker scheduling, and mono/stereo loop-session exports at 44.1/48 kHz.
+See [C++ boundaries](CPP-BOUNDARIES.md) and [testing](TESTING.md).
+
 ## Remaining scope
 
 Broader node/device coverage, rational transport time, clap noise bias,
