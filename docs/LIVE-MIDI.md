@@ -13,12 +13,23 @@ Build the default executable, then run the helper from the repository root:
 bash tools/play_midi.sh
 ```
 
-The helper saves a fresh inventory and build identity, then asks for the audio
-device `id` and MIDI source `unique_id`. An empty answer cancels. The second
-answer starts a 60-second session on channel 1 at -18 dB software gain. Start
+The helper saves a fresh inventory and build identity, then shows defaults for
+the audio device `id` and MIDI source `unique_id`. **Press Return at each prompt
+to accept its displayed default**, or enter another ID. Type `q` to cancel;
+end-of-input also cancels. The second answer starts a 60-second session on
+channel 1 at -18 dB software gain. Start
 with low speaker/headphone volume. Play/release notes and use the pitch wheel;
 Ctrl-C stops early. The helper saves startup/final JSON Lines and stderr under
 ignored `build/live-midi-checks/`, retaining the final record after Ctrl-C.
+
+The audio default is the current system default if it is alive and has at least
+two output channels. The MIDI default is the first online source whose reported
+model matches the selected audio interface name; otherwise a sole online source
+is used. Multiple unmatched sources require an ID. The displayed name and ID
+make the first-port choice visible; they do not identify the keyboard behind a
+DIN cable. Defaults are resolved from each fresh inventory, not stored device
+numbers. The helper uses macOS `plutil`, with no Python/jq dependency, and trims
+surrounding pasted whitespace. Native `mam live midi` still requires explicit IDs.
 
 For a DIN keyboard through an interface, choose the interface's MIDI source.
 The keyboard needs no MIDI return connection. Output audio goes to the selected
