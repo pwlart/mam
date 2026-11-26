@@ -29,7 +29,7 @@ fi
 printf '\nA 30-second input capture will start. Play keys softly/firmly, release them,\npress for aftertouch, move both wheels and turn the knobs. Ctrl-C stops early.\n'
 monitor_result=0
 "$binary" hardware midi-monitor --source-id "$source_id" --seconds 30 \
-  2> "$report_dir/midi.stderr" | tee "$report_dir/midi.jsonl" || monitor_result=$?
+  2> "$report_dir/midi.stderr" | tee -i "$report_dir/midi.jsonl" || monitor_result=$?
 cat "$report_dir/midi.stderr" >&2
 printf '\nSaved local report: %s\nMonitor exit: %s\n' "$report_dir" "$monitor_result"
 exit "$monitor_result"
