@@ -38,6 +38,11 @@ TEST_CASE("live MIDI help never activates playback") {
         CHECK(fake.calls == 0);
         CHECK(out.str().find("produces audio") != std::string::npos);
         CHECK(out.str().find("--output-device-id") != std::string::npos);
+        CHECK(out.str().find("--cutoff-cc") != std::string::npos);
+        CHECK(out.str().find("--resonance-cc") != std::string::npos);
+        CHECK(out.str().find("--env-mod-cc") != std::string::npos);
+        CHECK(out.str().find("cutoff CC74, resonance CC71, filter-envelope amount CC1") != std::string::npos);
+        CHECK(out.str().find("excluding sustain CC64") != std::string::npos);
         CHECK(out.str().find("not sample-accurate") != std::string::npos);
         CHECK(err.str().empty());
     }
@@ -63,9 +68,11 @@ TEST_CASE("live MIDI requires complete explicit selection before activation") {
         CHECK(out.str().empty());
         CHECK_FALSE(err.str().empty());
     }
-    for (const std::string_view option : {"--source-id", "--output-device-id", "--seconds", "--channel", "--gain-db"}) {
+    for (const std::string_view option : {"--source-id", "--output-device-id", "--seconds", "--channel", "--gain-db",
+                                         "--cutoff-cc", "--resonance-cc", "--env-mod-cc"}) {
         auto args = validArgs();
-        args.insert(args.end(), {"--channel", "1", "--gain-db", "-18", option, "1"});
+        args.insert(args.end(), {"--channel", "1", "--gain-db", "-18", "--cutoff-cc", "74",
+                                 "--resonance-cc", "71", "--env-mod-cc", "1", option, "1"});
         FakePlayback fake;
         std::ostringstream out, err;
         CHECK(runLiveMidiCommand(args, fake.service(), out, err) == 2);
@@ -120,6 +127,78 @@ TEST_CASE("live MIDI refuses invalid durations and excessive or malformed gain")
     }
 }
 
+TEST_CASE("live MIDI refuses malformed reserved and missing CC routes before activation") {
+    for (const std::string_view option : {"--cutoff-cc", "--resonance-cc", "--env-mod-cc"}) {
+        CAPTURE(option);
+        for (const std::string_view value : {"-1", "64", "120", "121", "123", "127", "128", "256",
+                                             "4294967296", "1.0", "1e1", "1x", " 1", "1 ", "+1", ""}) {
+            CAPTURE(value);
+            auto args = validArgs(); args.insert(args.end(), {option, value});
+            FakePlayback fake;
+            std::ostringstream out, err;
+            CHECK(runLiveMidiCommand(args, fake.service(), out, err) == 2);
+            CHECK(fake.calls == 0);
+            CHECK(out.str().empty());
+            CHECK(err.str().find("integer between 0 and 119") != std::string::npos);
+        }
+        auto args = validArgs(); args.push_back(option);
+        FakePlayback fake;
+        std::ostringstream out, err;
+        CHECK(runLiveMidiCommand(args, fake.service(), out, err) == 2);
+        CHECK(fake.calls == 0);
+        CHECK(err.str().find("Missing value") != std::string::npos);
+    }
+}
+
+TEST_CASE("live MIDI rejects colliding final CC routes including partial overrides") {
+    const std::vector<Args> routes{
+        {"--cutoff-cc", "71"}, {"--cutoff-cc", "1"},
+        {"--resonance-cc", "74"}, {"--resonance-cc", "1"},
+        {"--env-mod-cc", "74"}, {"--env-mod-cc", "71"},
+        {"--cutoff-cc", "21", "--resonance-cc", "21", "--env-mod-cc", "70"},
+        {"--cutoff-cc", "21", "--resonance-cc", "70", "--env-mod-cc", "21"},
+        {"--cutoff-cc", "21", "--resonance-cc", "70", "--env-mod-cc", "70"}
+    };
+    for (const auto& route : routes) {
+        auto args = validArgs(); args.insert(args.end(), route.begin(), route.end());
+        FakePlayback fake;
+        std::ostringstream out, err;
+        CHECK(runLiveMidiCommand(args, fake.service(), out, err) == 2);
+        CHECK(fake.calls == 0);
+        CHECK(out.str().empty());
+        CHECK(err.str().find("must be distinct") != std::string::npos);
+    }
+}
+
+TEST_CASE("live MIDI dispatch accepts CC bounds and swaps after final validation") {
+    struct Mapping {
+        Args args;
+        unsigned cutoff, resonance, envMod;
+    };
+    const std::vector<Mapping> mappings{
+        {{"--cutoff-cc", "0", "--resonance-cc", "119", "--env-mod-cc", "63"}, 0, 119, 63},
+        {{"--cutoff-cc", "119", "--resonance-cc", "65", "--env-mod-cc", "0"}, 119, 65, 0},
+        {{"--cutoff-cc", "71", "--resonance-cc", "74"}, 71, 74, 1},
+        {{"--resonance-cc", "74", "--cutoff-cc", "71"}, 71, 74, 1},
+        {{"--env-mod-cc", "74", "--cutoff-cc", "1"}, 1, 71, 74},
+        {{"--cutoff-cc", "70", "--env-mod-cc", "21"}, 70, 71, 21}
+    };
+    for (const auto& mapping : mappings) {
+        auto args = validArgs(); args.insert(args.end(), mapping.args.begin(), mapping.args.end());
+        FakePlayback fake;
+        std::ostringstream out, err;
+        CHECK(runLiveMidiCommand(args, fake.service(), out, err) == 0);
+        CHECK(fake.calls == 1);
+        CHECK(fake.received.controls.cutoff == mapping.cutoff);
+        CHECK(fake.received.controls.resonance == mapping.resonance);
+        CHECK(fake.received.controls.envMod == mapping.envMod);
+        CHECK(fake.received.channel == 1);
+        CHECK(fake.received.gainDb == -18);
+        CHECK(out.str() == "generated-service-result\n");
+        CHECK(err.str().empty());
+    }
+}
+
 TEST_CASE("live MIDI preserves exact boundary selections and explicit overrides") {
     const auto minimum = parseLiveMidiOptions(Args{"midi", "--source-id", "-2147483648", "--output-device-id", "1",
         "--seconds", "1", "--channel", "1", "--gain-db", "-60"});
@@ -149,6 +228,9 @@ TEST_CASE("live MIDI dispatch preserves defaults selected controls and service r
         CHECK(fake.received.seconds == 30);
         CHECK(fake.received.channel == 1);
         CHECK(fake.received.gainDb == -18);
+        CHECK(fake.received.controls.cutoff == 74);
+        CHECK(fake.received.controls.resonance == 71);
+        CHECK(fake.received.controls.envMod == 1);
         CHECK(out.str() == "generated-service-result\n");
         CHECK(err.str().empty());
     }

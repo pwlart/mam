@@ -77,6 +77,32 @@ and counted. SysEx payload is skipped by the decoder. No factory knob mapping
 is assumed. This mode is not polyphonic, MPE, MIDI-learn or a generic live rack
 host. Controller values are smoothed; pitch uses the voice's glide.
 
+## Assign your controller knobs
+
+The helper and native `mam live midi` command accept `--cutoff-cc`,
+`--resonance-cc` and `--env-mod-cc`. Defaults remain **74 / 71 / 1**.
+For example, if your controller sends CC70, CC71 and CC21:
+
+```sh
+bash tools/play_midi.sh --cutoff-cc 70 --resonance-cc 71 --env-mod-cc 21
+```
+
+Return still accepts the displayed audio/MIDI defaults. The console names the
+selected controls, and startup JSON records them in `control_map`. This example
+is an explicit assignment, not a factory preset or automatic MIDI learn. Find
+the messages your own knobs send using the input-only hardware monitor.
+
+Routes must be distinct integers from 0 to 119, excluding CC64. A reassigned
+parameter responds only to its selected CC; its old CC is ignored unless
+assigned to another parameter. The full map is validated after parsing, so
+swapping routes is allowed. Invalid or conflicting routes fail before device
+discovery/playback. CC64 sustain and CC120/121/123 panic/reset/note-release
+behavior remain fixed. Parameter ranges, smoothing and default sound are
+unchanged; this configures message routing only, for the current session.
+
+Run `bash tools/play_midi.sh --help` for the helper options without activating
+hardware.
+
 Each pitch has one pressed state. This deliberately replaces the original
 counted-hold behavior: duplicated note-ons followed by a single key release
 could otherwise leave a note playing indefinitely. Sustain still retains a
@@ -154,5 +180,10 @@ use generated input. A valid final record matters. Software tests and a
 completed callback session do not establish that a listener heard the output,
 that every hardware control works, or that end-to-end latency was measured.
 
-Next work: verify a physical session, then design timestamp-to-frame mapping,
-broader controller/voice support and recovery behavior with explicit evidence.
+One UR22C / Xboard25 session on 26 November 2026 confirmed basic audible key
+operation and silence after release at revision a09ea4f. The listener confirmed
+that the previously reported background tone disappeared. This does not qualify
+every controller or device. Configurable CC routing needs its own local check.
+
+Next work: design timestamp-to-frame mapping, broader voice support and recovery
+behavior with explicit evidence. These remain separate from controller routing.

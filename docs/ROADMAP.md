@@ -34,8 +34,14 @@ sound/timing changes, with explicit target dependencies and local validation.
   Its HAL output uses the current hardware rate; client/hardware/buffer reports,
   callback compute timing and a wall-clock watchdog are separate from driver
   latency measurements. Existing graph/session routes remain unchanged.
-  Physical playback, timestamp-to-frame mapping and reconnect recovery remain
-  unverified/open; the P0 hardware verification item is not complete.
+  A UR22C / Xboard25 session at a09ea4f confirmed basic audible playing and
+  release; the listener confirmed disappearance of a reported background tone.
+  This is limited device evidence. Timestamp-to-frame mapping and reconnect
+  recovery remain open; the P0 hardware verification item is not complete.
+- Added explicit configurable cutoff/resonance/filter-envelope CC routing,
+  with unchanged defaults, protected sustain/panic controls and invalid-map
+  rejection before device activation. Generated checks cover routing and PCM
+  compatibility; the new mapping requires a separate physical control check.
 - Corrected CLI session export to retain mono/stereo channel layout and report
   the actual frame count. Unsupported parsed session/bus channel counts fail
   before graph loading. This closes the export-layout part of the planning
@@ -85,9 +91,11 @@ from corrected frame placement/export layout and the unintegrated rational-clock
 ## Next implementation sequence
 
 Hardware verification starts with discovery/input monitoring, then the explicitly
-routed live acid command. Next verify physical key-to-sound operation and actual
-format/callback telemetry. Design timestamp-to-frame input, wider voice/control
-support and recovery separately; do not infer these from a successful capture.
+routed live acid command. Basic key-to-sound operation, release and reported
+format/callback telemetry have been observed in one UR22C session. Next check
+the explicit CC routes on the controller, then design timestamp-to-frame input,
+wider voice support and recovery separately; a successful capture does not
+establish end-to-end latency or every controller function.
 Legacy graph/session output selection remains separate. This hardware work can
 proceed ahead of the offline planning sequence below.
 

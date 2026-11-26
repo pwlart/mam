@@ -5,6 +5,62 @@ set -o pipefail
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 binary="$repo_dir/build/default/mam"
+usage() {
+  printf '%s\n' \
+    'Usage: bash tools/play_midi.sh [--cutoff-cc N] [--resonance-cc N] [--env-mod-cc N]' \
+    'Defaults: cutoff CC74, resonance CC71, filter-envelope amount CC1.' \
+    'Routes must be distinct integers 0..119, excluding sustain CC64.' \
+    'Return accepts the detected audio/MIDI defaults; q cancels. Playback lasts 60 seconds.'
+}
+if [[ "$#" == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
+  usage
+  exit 0
+fi
+cutoff_cc=74; resonance_cc=71; env_mod_cc=1; seen_controls=0
+while (( $# )); do
+  option=$1
+  case "$option" in
+    --cutoff-cc) flag=1 ;;
+    --resonance-cc) flag=2 ;;
+    --env-mod-cc) flag=4 ;;
+    *) printf 'Unknown launcher option: %s\n' "$option" >&2; usage >&2; exit 2 ;;
+  esac
+  if ((seen_controls & flag)); then
+    printf 'Duplicate launcher option: %s\n' "$option" >&2
+    exit 2
+  fi
+  seen_controls=$((seen_controls | flag))
+  if (( $# < 2 )); then
+    printf 'Missing value for %s\n' "$option" >&2
+    exit 2
+  fi
+  value=$2
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    printf '%s requires an integer 0..119, excluding sustain CC64.\n' "$option" >&2
+    exit 2
+  fi
+  # Strip leading zeros before bounded base-10 conversion; never evaluate raw input.
+  digits=${value#"${value%%[!0]*}"}; digits=${digits:-0}
+  if (( ${#digits} > 3 )); then
+    printf '%s requires an integer 0..119, excluding sustain CC64.\n' "$option" >&2
+    exit 2
+  fi
+  number=$((10#$digits))
+  if ((number > 119 || number == 64)); then
+    printf '%s requires an integer 0..119, excluding sustain CC64.\n' "$option" >&2
+    exit 2
+  fi
+  case "$option" in
+    --cutoff-cc) cutoff_cc=$number ;;
+    --resonance-cc) resonance_cc=$number ;;
+    --env-mod-cc) env_mod_cc=$number ;;
+  esac
+  shift 2
+done
+if ((cutoff_cc == resonance_cc || cutoff_cc == env_mod_cc || resonance_cc == env_mod_cc)); then
+  printf 'Control routes must be distinct; choose a different CC for each parameter.\n' >&2
+  exit 2
+fi
 json_value() {
   /usr/bin/plutil -extract "$1" raw -expect "$2" -o - "$report_dir/inventory.json" 2>/dev/null
 }
@@ -108,10 +164,12 @@ while true; do
   printf 'No default is available; enter a MIDI source unique_id or q.\n'
 done
 printf '\nChannel 1, monophonic acid. Play/release keys; pitch wheel bends +/-2 semitones.\n'
-printf 'CC1 shapes filter envelope, CC74 cutoff, CC71 resonance. Ctrl-C stops.\n'
+printf 'CC%s shapes filter envelope, CC%s cutoff, CC%s resonance. Ctrl-C stops.\n' \
+  "$env_mod_cc" "$cutoff_cc" "$resonance_cc"
 result=0
 "$binary" live midi --source-id "$source_id" --output-device-id "$output_id" \
   --seconds 60 --channel 1 --gain-db -18 \
+  --cutoff-cc "$cutoff_cc" --resonance-cc "$resonance_cc" --env-mod-cc "$env_mod_cc" \
   2> "$report_dir/live.stderr" | tee -i "$report_dir/live.jsonl" || result=$?
 cat "$report_dir/live.stderr" >&2
 printf '\nSaved local report: %s\nSession exit: %s\n' "$report_dir" "$result"

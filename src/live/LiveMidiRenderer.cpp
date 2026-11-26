@@ -20,9 +20,10 @@ Tb303ExtParams voiceParams() {
 }
 
 LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
-                                 uint8_t channel, float gainDb)
+                                 uint8_t channel, float gainDb, LiveMidiControlMap controls)
     : synth_(voiceParams(), sampleRate),
-      maxFrames_(maxFrames), channel_(channel), gain_(std::pow(10.0f, gainDb / 20.0f)),
+      maxFrames_(maxFrames), channel_(channel), controls_(controls),
+      gain_(std::pow(10.0f, gainDb / 20.0f)),
       attackStep_(static_cast<float>(1.0 / (sampleRate * 0.005))),
       releaseStep_(static_cast<float>(1.0 / (sampleRate * 0.040))),
       controlSmooth_(static_cast<float>(1.0 - std::exp(-1.0 / (sampleRate * 0.005)))) {
@@ -34,6 +35,8 @@ LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
         throw std::invalid_argument("Live MIDI channel must be 1..16");
     if (!std::isfinite(gainDb) || gainDb < -60 || gainDb > -6)
         throw std::invalid_argument("Live MIDI gain must be -60..-6 dB");
+    if (!controls.valid())
+        throw std::invalid_argument("Live MIDI CC routes must be distinct, 0..119 excluding sustain CC64");
 }
 
 void LiveMidiRenderer::receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept {
@@ -154,10 +157,13 @@ void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
         if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_) + bend_);
     } else if (kind == 0xb0) {
         const float normalized = static_cast<float>(message.data2) / 127.0f;
+        if (message.data1 == controls_.envMod) { targetEnvMod_ = normalized; return; }
+        if (message.data1 == controls_.cutoff) {
+            targetCutoff_ = 80.0f * std::pow(100.0f, normalized);
+            return;
+        }
+        if (message.data1 == controls_.resonance) { targetResonance_ = 0.6f * normalized; return; }
         switch (message.data1) {
-            case 1: targetEnvMod_ = normalized; break;
-            case 74: targetCutoff_ = 80.0f * std::pow(100.0f, normalized); break;
-            case 71: targetResonance_ = 0.6f * normalized; break;
             case 64:
                 if (message.data2 >= 64) sustain_ = true;
                 else releaseSustain();

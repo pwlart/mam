@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 253 native CTest cases: 222 doctest units and 31
+The current development suite has 261 native CTest cases: 229 doctest units and 32
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -92,6 +92,11 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   gain ceilings, bounded batches, concurrent ingress and loss-triggered silence.
   Voice snapshots distinguish held/sustained keys, release tails and silence;
   concurrent observation checks the related fields remain coherent.
+  Configurable CC routes preserve exact equivalent-stream PCM, remove former
+  assignments and protect sustain/panic/reset behavior. CLI cases reject
+  malformed/reserved/colliding maps before activation and allow final-map swaps.
+  A generated launcher fixture checks option forwarding, displayed maps and
+  default/cancel/error paths without services or audio devices.
   An allocation probe covers first/variable blocks and receive/stop without
   observed C++ allocation/free. Pure watchdog and CoreAudio-buffer view tests
   cover stalled progress, bad clocks, rejected layouts and complete silence of

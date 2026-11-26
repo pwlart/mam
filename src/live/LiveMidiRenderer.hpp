@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LiveMidiControlMap.hpp"
 #include "../hardware/MidiInbox.hpp"
 #include "../instruments/tb303/Tb303ExtSynth.hpp"
 #include <array>
@@ -31,7 +32,8 @@ struct LiveMidiStats {
 // per call. Host timestamps are not mapped to audio frames in this first mode.
 class LiveMidiRenderer {
 public:
-    LiveMidiRenderer(double sampleRate, uint32_t maxFrames, uint8_t channel, float gainDb);
+    LiveMidiRenderer(double sampleRate, uint32_t maxFrames, uint8_t channel, float gainDb,
+                     LiveMidiControlMap controls = {});
     void receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept;
     bool renderBlock(std::span<float> interleavedStereo, uint32_t frames) noexcept;
     void requestStop() noexcept;
@@ -64,6 +66,7 @@ private:
     std::array<Key, 128> keys_{};
     const uint32_t maxFrames_;
     const uint8_t channel_;
+    const LiveMidiControlMap controls_;
     const float gain_;
     const float attackStep_, releaseStep_;
     uint64_t order_ = 0;

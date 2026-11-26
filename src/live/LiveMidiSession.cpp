@@ -336,6 +336,8 @@ void validate(const LiveMidiOptions& options) {
         options.channel < 1 || options.channel > 16 ||
         !std::isfinite(options.gainDb) || options.gainDb < -60.0f || options.gainDb > -6.0f)
         throw std::invalid_argument("Live MIDI needs explicit nonzero source/output IDs, 1..300 seconds, channel 1..16 and gain -60..-6 dB");
+    if (!options.controls.valid())
+        throw std::invalid_argument("Live MIDI CC routes must be unique numbers from 0..119 excluding sustain CC64");
 }
 
 AudioStreamBasicDescription prepareAudio(Connection& connection, const DeviceSnapshot& device) {
@@ -463,7 +465,7 @@ int runLiveMidi(const LiveMidiOptions& options, std::ostream& output, std::ostre
         const auto device = inspectDevice(options.outputDeviceId);
         const auto format = prepareAudio(connection, device);
         connection.state->renderer = std::make_unique<LiveMidiRenderer>(format.mSampleRate,
-            connection.state->maxFrames, options.channel, options.gainDb);
+            connection.state->maxFrames, options.channel, options.gainDb, options.controls);
         prepareMidi(connection, options.sourceUniqueId);
         const auto midiName = sourceName(connection.source);
         verifySelection(connection, device, options.sourceUniqueId);
@@ -472,6 +474,9 @@ int runLiveMidi(const LiveMidiOptions& options, std::ostream& output, std::ostre
             {"source_unique_id", options.sourceUniqueId}, {"source_name", midiName},
             {"output_device_id", device.id}, {"output_device_name", device.name},
             {"channel", options.channel}, {"gain_db", options.gainDb}, {"requested_seconds", options.seconds},
+            {"control_map", {{"cutoff_cc", options.controls.cutoff},
+                             {"resonance_cc", options.controls.resonance},
+                             {"env_mod_cc", options.controls.envMod}}},
             {"hardware_nominal_sample_rate_hz", device.rate}, {"hardware_buffer_frames", device.bufferFrames},
             {"hardware_output_channels", device.channels}, {"selected_output_channels", {1, 2}},
             {"client_sample_rate_hz", format.mSampleRate}, {"client_format", "Float32 interleaved stereo"},

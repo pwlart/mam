@@ -13,6 +13,7 @@
 
 namespace {
 using mam::live::LiveMidiRenderer;
+using mam::live::LiveMidiControlMap;
 void send(LiveMidiRenderer& renderer, std::initializer_list<uint8_t> bytes, uint64_t time = 0) {
     renderer.receive(std::span<const uint8_t>(bytes.begin(), bytes.size()), time);
 }
@@ -308,6 +309,94 @@ TEST_CASE("live MIDI controllers and rates stay finite and inside the gain ceili
         CHECK(renderer.stats().faults == 0);
         CHECK(renderer.stats().ignoredMessages == 0);
     }
+}
+
+TEST_CASE("live MIDI control maps reject reserved or duplicate routes before rendering") {
+    CHECK(LiveMidiControlMap{}.valid());
+    for (const auto member : {&LiveMidiControlMap::cutoff, &LiveMidiControlMap::resonance,
+                              &LiveMidiControlMap::envMod}) {
+        for (const uint8_t cc : std::array<uint8_t, 6>{64, 120, 121, 123, 127, 255}) {
+            LiveMidiControlMap map;
+            map.*member = cc;
+            CHECK_FALSE(map.valid());
+            CHECK_THROWS_AS(LiveMidiRenderer(48000, 512, 1, -18, map), std::invalid_argument);
+        }
+    }
+    for (const auto map : {LiveMidiControlMap{71, 71, 1}, LiveMidiControlMap{74, 74, 1},
+                           LiveMidiControlMap{74, 71, 74}, LiveMidiControlMap{74, 1, 1}}) {
+        CHECK_FALSE(map.valid());
+        CHECK_THROWS_AS(LiveMidiRenderer(48000, 512, 1, -18, map), std::invalid_argument);
+    }
+    CHECK_NOTHROW(LiveMidiRenderer(48000, 512, 1, -18, LiveMidiControlMap{0, 119, 65}));
+}
+
+TEST_CASE("live MIDI remapped controls preserve exact equivalent stream PCM") {
+    // Include explicit defaults, three reassigned routes, permutations of the
+    // original CCs, and boundary numbers. Each stream uses the same DSP values.
+    for (const double rate : {44100.0, 48000.0}) {
+        for (const auto map : {LiveMidiControlMap{}, LiveMidiControlMap{70, 22, 21},
+                              LiveMidiControlMap{1, 74, 71}, LiveMidiControlMap{0, 119, 65}}) {
+            LiveMidiRenderer standard(rate, 512, 1, -18);
+            LiveMidiRenderer mapped(rate, 512, 1, -18, map);
+            send(standard, {0x90, 60, 100}); send(mapped, {0x90, 60, 100});
+            CHECK(render(standard, 333) == render(mapped, 333));
+            for (const auto values : {std::array<uint8_t, 3>{0, 0, 0},
+                                       std::array<uint8_t, 3>{80, 127, 65},
+                                       std::array<uint8_t, 3>{127, 10, 127},
+                                       std::array<uint8_t, 3>{32, 70, 11}}) {
+                send(standard, {0xb0, 74, values[0], 0xb0, 71, values[1], 0xb0, 1, values[2]});
+                send(mapped, {0xb0, map.cutoff, values[0], 0xb0, map.resonance, values[1],
+                              0xb0, map.envMod, values[2]});
+                const auto output = render(standard, 2049);
+                CHECK(output == render(mapped, 2049));
+                CHECK(power(output) > 0);
+            }
+            send(standard, {0x80, 60, 0}); send(mapped, {0x80, 60, 0});
+            CHECK(render(standard, 2400) == render(mapped, 2400));
+            CHECK(silent(render(mapped, 512)));
+            CHECK(mapped.stats().ignoredMessages == 0);
+        }
+    }
+}
+
+TEST_CASE("live MIDI reassignment removes old routes and still filters channels") {
+    const LiveMidiControlMap map{70, 22, 21};
+    LiveMidiRenderer reference(48000, 512, 2, -18, map);
+    LiveMidiRenderer changed(48000, 512, 2, -18, map);
+    send(reference, {0x91, 60, 100}); send(changed, {0x91, 60, 100});
+    CHECK(render(reference, 1024) == render(changed, 1024));
+    send(changed, {0xb1, 74, 0, 0xb1, 71, 127, 0xb1, 1, 0,
+                   0xb0, 70, 0, 0xb0, 22, 127, 0xb0, 21, 0});
+    CHECK(render(reference, 2048) == render(changed, 2048));
+    CHECK(changed.stats().ignoredMessages == 6);
+    send(changed, {0xb1, 70, 0});
+    CHECK(render(reference, 2048) != render(changed, 2048));
+    CHECK(changed.stats().ignoredMessages == 6);
+}
+
+TEST_CASE("live MIDI custom routes preserve sustain all notes off reset and panic") {
+    LiveMidiRenderer renderer(48000, 512, 1, -18, LiveMidiControlMap{70, 22, 21});
+    send(renderer, {0xb0, 70, 90, 0xb0, 22, 30, 0xb0, 21, 80,
+                    0x90, 69, 100, 0xe0, 127, 127});
+    CHECK(frequency(renderer) == doctest::Approx(493.883).epsilon(0.02));
+    send(renderer, {0xb0, 121, 0});
+    CHECK(frequency(renderer) == doctest::Approx(440).epsilon(0.02));
+    send(renderer, {0xb0, 64, 127, 0xb0, 123, 0});
+    CHECK(power(render(renderer, 1024)) > 1e-6);
+    CHECK(renderer.stats().heldKeys == 0);
+    CHECK(renderer.stats().sustainedKeys == 1);
+    send(renderer, {0xb0, 64, 0}); render(renderer, 2400);
+    CHECK(silent(render(renderer, 512)));
+    send(renderer, {0x90, 60, 100, 0xb0, 64, 127, 0x80, 60, 0});
+    CHECK(power(render(renderer, 1024)) > 1e-6);
+    send(renderer, {0xb0, 121, 0}); render(renderer, 2400);
+    CHECK(silent(render(renderer, 512)));
+    send(renderer, {0x90, 60, 100}); render(renderer, 1024);
+    send(renderer, {0xb0, 120, 0}); CHECK(silent(render(renderer, 1)));
+    send(renderer, {0x90, 60, 100}); render(renderer, 1024);
+    send(renderer, {0xff}); CHECK(silent(render(renderer, 1)));
+    CHECK(renderer.stats().panics == 2);
+    CHECK(renderer.stats().ignoredMessages == 0);
 }
 
 TEST_CASE("live MIDI input batches are bounded and timestamps do not pretend frame scheduling") {

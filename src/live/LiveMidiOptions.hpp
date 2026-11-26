@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LiveMidiControlMap.hpp"
 #include <cstdint>
 
 namespace mam::live {
@@ -12,6 +13,7 @@ struct LiveMidiOptions {
     double seconds = 60.0;
     uint8_t channel = 1;
     float gainDb = -18.0f;
+    LiveMidiControlMap controls;
 };
 
 } // namespace mam::live

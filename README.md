@@ -64,7 +64,8 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
 - Read-only CoreAudio/CoreMIDI inventory and a timed MIDI input monitor with
   explicit source selection and loss reporting. See [hardware diagnostics](docs/HARDWARE-DIAGNOSTICS.md).
 - A monophonic live acid voice with explicit MIDI/audio selection, key release,
-  sustain, pitch bend and bounded sessions. See [live MIDI](docs/LIVE-MIDI.md).
+  sustain, pitch bend, configurable filter-control CC routes and bounded sessions.
+  See [live MIDI](docs/LIVE-MIDI.md).
 
 MAM is not yet a DAW, a VST/AU host, a Linux/Windows application or a
 cycle-accurate chip emulator. Native strict JSON Schema validation is explicitly
