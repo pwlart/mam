@@ -1,0 +1,101 @@
+# Native console and control boundary
+
+The first console is a SwiftUI macOS application controlling MAM's existing
+C++20 live acid voice. The UI depends on the Swift `ConsoleBackend` protocol.
+Its initial `NativeConsoleBackend` implements that contract through a narrow
+C ABI backed by an owned C++ `LiveSessionController`. DSP objects and Graph
+storage never cross into Swift. There is no new Swift DSP implementation.
+
+## Ownership and state
+
+The session controller owns one worker and one backend. Public commands only
+validate/publish intent; device preparation, activation, verification and
+cleanup run on the worker. Only successful audio activation publishes Running.
+The CLI uses the same service, retaining finite duration and Ctrl-C handling in
+its own wrapper. The GUI uses explicit Stop, and can run continuously.
+
+Idle/Stopped/Failed can start only when cleanup permits it. Preparing and
+Running can receive stop requests; Stopping must finish cleanup before reuse.
+OS calls can block: cancellation is cooperative and does not promise a hard
+shutdown deadline. A failed native cleanup latches process-wide quarantine;
+another controller cannot bypass it. Retained disabled callback context stays
+alive until process exit, and the app asks the user to quit before retrying.
+
+The UI and its observed model live on the main actor. A serial native queue
+owns the opaque bridge handle and JSON decoding; shutdown joins off the main
+actor. There is at most one outstanding status poll. The audio callback only
+uses bounded numeric commands and telemetry. It performs no UI calls, JSON,
+file access, RPC, locks or Swift object management.
+
+## Controls and compatibility
+
+`LiveParameters.hpp` is the live control metadata authority: stable IDs,
+units, ranges and defaults. The UI reads those definitions rather than owning
+another copy. Presets carry a format version, the four parameter values,
+channel and CC map; loading validates everything before applying anything.
+Device selections are separate local preferences. Initial preset filter values
+are admitted before audio activation, not sent after the first notes.
+
+Parameter requests coalesce in independent latest-value slots. MIDI retains its
+own inbox and event ordering. GUI controls apply before MIDI at the same block
+boundary, so incoming mapped MIDI controls win that conflict. Panic clears the
+voice, discards a bounded batch of complete queued MIDI messages and silences that block; fresh
+notes can play afterward. Discarded messages are counted. Latest-block L/R
+meters are distinct from the lifetime peak; they are not LUFS or true-peak meters.
+
+Save an audio device UID and MIDI source unique ID, not an audio numeric ID.
+Resolve against fresh inventory and verify the UID again during native startup.
+A missing saved device remains unavailable. Do not silently switch to another
+output. Changing a device/rate/buffer/layout while running fails the session;
+automatic reconnection is future work.
+
+## Transport direction
+
+The maintainer has experience with gRPC and Cap'n Proto. The selected design
+keeps transport separate from the service and UI; the initial bridge is local,
+in-process and deliberately not a bespoke network protocol. The JSON used for
+copying value snapshots is a private adapter format, not a stable RPC API.
+
+For a supervised engine process, gRPC is the preferred candidate to validate:
+its maintained Swift implementation supports modern concurrency and generated
+contracts alongside C++ clients/servers. Cap'n Proto's C++ reference implementation
+offers capability RPC, but its published language list does not currently list
+Swift. That does not prove that no third-party Swift binding exists; it adds a
+binding/maintenance question to the decision.
+
+Before adding an RPC runtime, prove:
+
+- A versioned typed service for inventory, metadata, start, stop, panic,
+  parameter updates and status subscription. Use stable session IDs/generations
+  so a late command cannot affect a later playing session.
+- Distinguish accepted requests from applied parameters and completed shutdown.
+  Start must not be blindly retried; cancellation/deadlines do not prove undo.
+- Bound incoming command work and outgoing telemetry. Coalesce replaceable
+  meter/control values; never drop note/trigger events silently. Stalled clients
+  must not block audio or accumulate unlimited messages.
+- A locally supervised helper with controlled endpoint access and a documented
+  stop policy on owner disconnect, crash, hang or app quit. No public listener
+  or remote-control claim is implied by this plan.
+- Pin versions/licenses/provenance and provision dependencies explicitly;
+  ordinary core builds and tests remain offline and device-free.
+
+Audio remains in the engine process. Neither gRPC nor Cap'n Proto belongs in
+the audio callback. Shared-memory audio transport, remote audio streaming and
+plugin isolation would need their own requirements and verification.
+
+## Acceptance
+
+Generated tests cover lifecycle cancellation, repeated starts, faults and
+quarantine; renderer tests cover parameter validity, panic, concurrent ingress
+and meter reset. Saved pre-change MIDI renders check unchanged sound. Swift
+fixtures cover device identity, unavailable selections, schema decoding and
+presets without hardware. Native sanitizer checks remain separate from GUI
+build/model checks. The final live audition verifies actual routing, key
+release, controls, start/stop and app quit; software checks cannot accept it.
+
+## References
+
+- [Swift and C++ build setup](https://www.swift.org/documentation/cxx-interop/project-build-setup/)
+- [gRPC Swift 2](https://www.swift.org/blog/grpc-swift-2/)
+- [Cap'n Proto language implementations](https://capnproto.org/otherlang.html)
+- [Engine contract](ENGINE-CONTRACT.md) and [roadmap](ROADMAP.md)

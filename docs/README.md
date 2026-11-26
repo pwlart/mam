@@ -8,6 +8,8 @@ Start with [getting started](GETTING-STARTED.md), then render the
 | Commands and failure behavior | [CLI](CLI.md) |
 | Read-only device discovery and MIDI input monitoring | [Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) |
 | Play an explicitly routed live acid voice | [Live MIDI](LIVE-MIDI.md) |
+| Build and use the native SwiftUI console | [macOS console](MACOS-CONSOLE.md) |
+| Console ownership and future RPC transport | [Console architecture](CONSOLE-ARCHITECTURE.md) |
 | Tests, sanitizers and generated fixtures | [Testing](TESTING.md) |
 | Hosted checks, retained logs and runner recovery | [CI](CI.md) |
 | Offline preparation and analysis | [Python companion](../python/README.md) |

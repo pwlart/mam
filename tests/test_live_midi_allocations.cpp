@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include <array>
 #include <cmath>
+#include <limits>
 
 TEST_CASE("live MIDI first and variable blocks receive and render without C++ allocation") {
     mam::live::LiveMidiRenderer renderer(48000, 512, 1, -18);
@@ -29,4 +30,53 @@ TEST_CASE("live MIDI first and variable blocks receive and render without C++ al
     CHECK(counts.allocations == 0);
     CHECK(counts.deallocations == 0);
     CHECK(std::all_of(output.begin(), output.end(), [](float x) { return std::isfinite(x) && x == 0; }));
+}
+
+TEST_CASE("live console parameter commands and full panic drain avoid C++ allocation") {
+    using mam::live::LiveParameter;
+    mam::live::LiveMidiRenderer renderer(48000, 512, 1, -18);
+    std::array<float, 1024> output{};
+    const std::array<uint8_t, 3> note{0x90, 60, 100};
+    mam::testing::AllocationCounts counts;
+    bool healthy = true;
+    bool panicSilent = false;
+    bool freshNoteActive = false;
+    mam::live::LiveMidiStats panicStats;
+    {
+        mam::testing::AllocationWatch watch(counts);
+        healthy = renderer.setParameter(LiveParameter::CutoffHz, 4000) && healthy;
+        healthy = renderer.setParameter(LiveParameter::Resonance, 0.5f) && healthy;
+        healthy = renderer.setParameter(LiveParameter::EnvelopeMod, 0.8f) && healthy;
+        healthy = renderer.setParameter(LiveParameter::GainDb, -30) && healthy;
+        healthy = !renderer.setParameter(LiveParameter::CutoffHz,
+            std::numeric_limits<float>::quiet_NaN()) && healthy;
+        renderer.receive(note, 1);
+        // Includes the first changed-gain DSP invocation and variable blocks.
+        for (uint32_t frames : {0u, 1u, 512u, 7u, 128u}) {
+            healthy = renderer.renderBlock(std::span(output).first(frames * 2), frames) && healthy;
+            healthy = renderer.stats().faults == 0 && healthy;
+        }
+        // The complete queue fits exactly; Panic deliberately discards it.
+        for (size_t index = 0; index < mam::hardware::MidiInbox::capacity(); ++index)
+            renderer.receive(note, 2);
+        renderer.requestPanic();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        panicStats = renderer.stats();
+        panicSilent = std::all_of(output.begin(), output.end(), [](float value) { return value == 0; });
+        renderer.receive(note, 3);
+        healthy = renderer.renderBlock(std::span(output).first(32), 16) && healthy;
+        freshNoteActive = renderer.stats().activeNote == 60;
+        renderer.requestStop();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        healthy = renderer.stats().faults == 0 && healthy;
+    }
+    CHECK(healthy);
+    CHECK(counts.allocations == 0);
+    CHECK(counts.deallocations == 0);
+    CHECK(panicSilent);
+    CHECK(panicStats.panicDiscardedMessages == mam::hardware::MidiInbox::capacity());
+    CHECK(panicStats.droppedMessages == 0);
+    CHECK(panicStats.heldKeys == 0);
+    CHECK(panicStats.meterLeft == 0);
+    CHECK(freshNoteActive);
 }

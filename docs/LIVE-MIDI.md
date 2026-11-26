@@ -187,3 +187,13 @@ every controller or device. Configurable CC routing needs its own local check.
 
 Next work: design timestamp-to-frame mapping, broader voice support and recovery
 behavior with explicit evidence. These remain separate from controller routing.
+
+## Graphical control
+
+The [macOS console](MACOS-CONSOLE.md) provides the same acid voice through
+the shared owned session controller. Its explicit Start/Stop mode can run
+continuously; this does not change the CLI's 1..300-second limit. Existing
+`live_started` CLI records remain preactivation reports for compatibility;
+the GUI's Running state confirms successful AudioUnit activation. Additional
+final fields include restart permission and renderer meter/control telemetry.
+

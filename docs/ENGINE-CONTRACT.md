@@ -16,6 +16,7 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Python jobs | Separate optional process, timeout, strict job schema, provenance/cache | File-based boundaries; no Python execution or package installation in the callback |
 | Hardware diagnostics | Read-only inventory and explicitly selected input-only MIDI monitoring | Bounded callback storage, explicit losses, no audio activation or second producer on the audio command queue |
 | Live MIDI acid | Explicit MIDI input and HAL stereo output, separate monophonic voice | One audio consumer owns the voice; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
+| macOS console | SwiftUI values/commands through a replaceable backend and native C adapter | UI calls stay off audio; one owned session worker performs device lifecycle; restart requires completed cleanup |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
 The device-free callback harness measures first/variable blocks and detects C++
@@ -33,6 +34,13 @@ keyboard gate. It preserves legacy sequencing behavior. Packet timestamps are
 not mapped to frames: a bounded batch is applied at each callback boundary.
 The HAL path selects an explicit output at its current rate and reports client
 format separately. It does not change hardware defaults/rate/buffer settings.
+
+The [console controller](CONSOLE-ARCHITECTURE.md) is shared with the live CLI.
+Continuous GUI playback still has callback-progress monitoring; CLI sessions
+retain finite limits. GUI parameter slots coalesce independently of the MIDI
+queue. A failed native disposal quarantines the process rather than freeing an
+active callback or allowing repeated retained contexts. Audio remains in the
+native backend; the planned RPC transport is not implemented or used by callbacks.
 
 The [offline session contract](OFFLINE-SESSIONS.md) defines remainder placement,
 zero-loop behavior, output-size guards and last-segment statistics. Its corrected

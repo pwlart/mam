@@ -1,0 +1,226 @@
+import Foundation
+
+private struct StateTestFailure: Error { let message: String }
+private func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    if !condition() { throw StateTestFailure(message: message) }
+}
+
+private final class TestPreferences: PreferencesStore {
+    private var values: [String: Any] = [:]
+    func string(forKey key: String) -> String? { values[key] as? String }
+    func object(forKey key: String) -> Any? { values[key] }
+    func set(_ value: Any?, forKey key: String) { values[key] = value }
+    func removeObject(forKey key: String) { values.removeValue(forKey: key) }
+}
+
+private func fixtureInventory() throws -> ConsoleInventory {
+    let json = #"{"audio":{"status":"ok","default_output_device_id":214,"devices":[{"id":214,"uid":"test-stable-interface","name":"Test output","alive":true,"output":{"channels":2}}]},"midi":{"status":"ok","sources":[{"unique_id":-815,"display_name":"Test input","offline":false}]}}"#
+    return try JSONDecoder().decode(ConsoleInventory.self, from: Data(json.utf8))
+}
+
+private func fixtureParameters() -> ParameterCatalog {
+    ParameterCatalog(parameters: [
+        ParameterDescriptor(id: 0, name: "Cutoff", unit: "Hz", minimum: 80, maximum: 12000, defaultValue: 800, logarithmic: true),
+        ParameterDescriptor(id: 1, name: "Resonance", unit: "", minimum: 0, maximum: 0.95, defaultValue: 0.3),
+        ParameterDescriptor(id: 2, name: "Envelope", unit: "", minimum: 0, maximum: 1, defaultValue: 0.5),
+        ParameterDescriptor(id: 3, name: "Gain", unit: "dB", minimum: -60, maximum: -6, defaultValue: -18)
+    ])
+}
+
+// The fake does not create the native adapter or call any hardware service.
+// Each completion remains under test control until an explicit delivery.
+private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
+    typealias SnapshotReply = @Sendable (Result<EngineSnapshot, ConsoleFailure>) -> Void
+    private let lock = NSLock()
+    private let devices: ConsoleInventory
+    private let definitions: ParameterCatalog
+    private var requests: [SessionRequest] = []
+    private var starts: [@Sendable (Bool) -> Void] = []
+    private var snapshots: [SnapshotReply] = []
+    private var shutdowns: [@Sendable () -> Void] = []
+    private var eventLog: [String] = []
+    private var snapshotsRequested = 0
+    private var stopsRequested = 0
+
+    init() throws { devices = try fixtureInventory(); definitions = fixtureParameters() }
+    private func locked<T>(_ operation: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return operation()
+    }
+    var startRequests: [SessionRequest] { locked { requests } }
+    var pendingSnapshots: Int { locked { snapshots.count } }
+    var snapshotCount: Int { locked { snapshotsRequested } }
+    var stopCount: Int { locked { stopsRequested } }
+    var shutdownCount: Int { locked { shutdowns.count } }
+    var events: [String] { locked { eventLog } }
+
+    func inventory(_ completion: @escaping @Sendable (Result<ConsoleInventory, ConsoleFailure>) -> Void) {
+        completion(.success(devices))
+    }
+    func parameters(_ completion: @escaping @Sendable (Result<ParameterCatalog, ConsoleFailure>) -> Void) {
+        completion(.success(definitions))
+    }
+    func snapshot(_ completion: @escaping SnapshotReply) {
+        locked { snapshotsRequested += 1; snapshots.append(completion) }
+    }
+    func start(_ request: SessionRequest, completion: @escaping @Sendable (Bool) -> Void) {
+        locked { requests.append(request); starts.append(completion); eventLog.append("start") }
+    }
+    func stop() { locked { stopsRequested += 1; eventLog.append("stop") } }
+    func panic() { locked { eventLog.append("panic") } }
+    func setParameter(_ id: Int, value: Float, completion: @escaping @Sendable (Bool) -> Void) {
+        completion(true)
+    }
+    func shutdown(_ completion: @escaping @Sendable () -> Void) {
+        locked { shutdowns.append(completion); eventLog.append("shutdown") }
+    }
+
+    func acknowledgeStart(_ accepted: Bool) throws {
+        let reply = locked { starts.isEmpty ? nil : starts.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending Start to acknowledge") }
+        reply(accepted)
+    }
+    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true) throws {
+        let reply = locked { snapshots.isEmpty ? nil : snapshots.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending snapshot to deliver") }
+        var snapshot = EngineSnapshot()
+        snapshot.state = state
+        snapshot.restartAllowed = restartAllowed
+        snapshot.audioStarted = state == .running
+        reply(.success(snapshot))
+    }
+    func finishShutdown() throws {
+        let reply = locked { shutdowns.isEmpty ? nil : shutdowns.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending shutdown to finish") }
+        reply()
+    }
+}
+
+@MainActor
+private func until(_ message: String, _ condition: @MainActor () -> Bool) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while !condition() {
+        guard ContinuousClock.now < deadline else { throw StateTestFailure(message: "Timed out: " + message) }
+        await Task.yield()
+    }
+}
+
+@MainActor
+private func readyModel() async throws -> (ConsoleModel, FakeConsoleBackend) {
+    let backend = try FakeConsoleBackend()
+    let model = ConsoleModel(backend: backend, defaults: TestPreferences())
+    model.load()
+    try await until("metadata and inventory applied") { model.canStart }
+    return (model, backend)
+}
+
+@MainActor
+private final class CompletionFlag { var finished = false }
+
+@main
+struct ConsoleStateTests {
+    @MainActor
+    static func main() async throws {
+        var passed = 0
+        func test(_ name: String, _ body: @MainActor () async throws -> Void) async throws {
+            try await body()
+            passed += 1
+            print("PASS \(name)")
+        }
+
+        try await test("Start stays pending through acknowledgement until a fresh engine snapshot") {
+            let (model, backend) = try await readyModel()
+            model.start()
+            try require(model.pendingStart && !model.canStart, "Start did not immediately disable another start")
+            model.start()
+            try require(backend.startRequests.count == 1, "Duplicate Start was dispatched before acknowledgement")
+            try backend.acknowledgeStart(true)
+            try await until("acknowledgement requested snapshot") { backend.pendingSnapshots == 1 }
+            try require(model.pendingStart && !model.canStart, "Acknowledgement incorrectly represented successful playback")
+            model.start()
+            try require(backend.startRequests.count == 1, "Duplicate Start was dispatched before running state")
+            try backend.deliverSnapshot(.preparing)
+            try await until("preparing state consumed") { model.snapshot.state == .preparing }
+            try require(!model.canStart && model.active, "Preparing state enabled another start")
+            model.poll()
+            try backend.deliverSnapshot(.running)
+            try await until("confirmed running state consumed") { model.snapshot.state == .running && !model.pendingStart }
+        }
+
+        try await test("a stale idle response cannot re-enable Start after a new request") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try require(backend.pendingSnapshots == 1, "Expected idle poll outstanding before Start")
+            model.start()
+            try backend.acknowledgeStart(true)
+            try backend.deliverSnapshot(.idle)
+            try await until("fresh poll admitted after stale response discarded") {
+                model.poll()
+                return backend.pendingSnapshots == 1
+            }
+            try require(model.pendingStart && !model.canStart, "Stale idle response re-enabled playback start")
+            model.start()
+            try require(backend.startRequests.count == 1, "Stale response admitted a duplicate Start")
+            try backend.deliverSnapshot(.running)
+            try await until("running after stale response") { model.snapshot.state == .running }
+            try require(!model.canStart, "Running state admitted duplicate Start")
+        }
+
+        try await test("loaded preset reaches initial Start request before any live controls") {
+            let (model, backend) = try await readyModel()
+            let preset = ConsolePreset(schemaVersion: 1, channel: 9, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21,
+                parameters: [.init(id: 0, value: 2468), .init(id: 1, value: 0.61), .init(id: 2, value: 0.81), .init(id: 3, value: -27)])
+            model.applyPreset(preset)
+            model.start()
+            guard let request = backend.startRequests.first else { throw StateTestFailure(message: "Preset Start was not dispatched") }
+            try require(request.outputID == 214 && request.outputUID == "test-stable-interface" && request.sourceID == -815, "Start lost explicit stable device identities")
+            try require(request.channel == 9 && request.cutoffCC == 70 && request.resonanceCC == 71 && request.envelopeCC == 21, "Preset MIDI settings not present at Start")
+            try require(request.cutoffHz == 2468 && request.resonance == 0.61 && request.envelopeMod == 0.81 && request.gainDB == -27, "Preset sound values were deferred until after activation")
+        }
+
+        try await test("Stop during pending Start is delivered once without allowing a second Start") {
+            let (model, backend) = try await readyModel()
+            model.start()
+            model.stop()
+            try require(backend.events == ["start", "stop"] && backend.stopCount == 1, "Stop during startup was dropped or reordered")
+            try require(model.pendingStart && !model.canStart, "Stop enabled restart before cleanup acknowledgement")
+            model.start()
+            try require(backend.startRequests.count == 1, "A second Start raced startup cancellation")
+            try backend.acknowledgeStart(true)
+            try await until("startup cancellation snapshot requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.stopped)
+            try await until("restart available after confirmed stop") { model.canStart }
+        }
+
+        try await test("failed cleanup blocks restart and cannot be cleared by another Start") {
+            let (model, backend) = try await readyModel()
+            model.start()
+            try backend.acknowledgeStart(true)
+            try await until("failure snapshot requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.failed, restartAllowed: false)
+            try await until("failure snapshot consumed") { model.snapshot.state == .failed }
+            try require(!model.canStart && !model.snapshot.restartAllowed, "Cleanup quarantine was ignored")
+            model.start()
+            try require(backend.startRequests.count == 1, "Restart was sent despite cleanup quarantine")
+        }
+
+        try await test("shutdown waits for backend completion and ignores late UI work") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            let snapshotsBefore = backend.snapshotCount
+            let completion = CompletionFlag()
+            model.shutdown { completion.finished = true }
+            try require(model.terminating && backend.shutdownCount == 1 && !completion.finished, "Shutdown was treated as synchronous completion")
+            model.poll()
+            model.start()
+            try require(backend.snapshotCount == snapshotsBefore && backend.startRequests.isEmpty, "Shutdown admitted more native work")
+            try backend.deliverSnapshot(.running)
+            try backend.finishShutdown()
+            try await until("native shutdown completion delivered") { completion.finished }
+            try require(model.snapshot.state == .idle && model.terminating, "Late response changed the closing UI state")
+        }
+
+        print("\(passed) device-free console lifecycle cases passed")
+    }
+}

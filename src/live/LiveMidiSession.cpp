@@ -1,6 +1,6 @@
 #include "LiveMidiSession.hpp"
 #include "LiveMidiRenderer.hpp"
-#include "LiveSessionWatchdog.hpp"
+#include "LiveSessionController.hpp"
 #include "LiveAudioBuffers.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
@@ -255,27 +255,22 @@ struct Connection {
     bool audioStartAttempted = false;
     bool closed = false;
 
-    struct Cleanup {
-        bool audioQuiescent = true;
-        bool midiQuiescent = true;
-        bool contextRetained = false;
-    };
+    LiveSessionCleanup cleanup;
 
-    ~Connection() { close(nullptr); }
+    ~Connection() { close(); }
     Connection() = default;
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
 
-    Cleanup close(Json* errors) noexcept {
-        if (closed) return {};
+    LiveSessionCleanup close() noexcept {
+        if (closed) return cleanup;
         closed = true;
         state->acceptingMidi.store(false);
         state->audioEnabled.store(false);
         if (state->renderer) state->renderer->requestStop();
         auto remember = [&](const char* operation, OSStatus error) {
-            if (errors && error != noErr) {
-                try { errors->push_back({{"operation", operation}, {"os_status", error}}); } catch (...) {}
-            }
+            if (error != noErr && cleanup.issueCount < cleanup.issues.size())
+                cleanup.issues[cleanup.issueCount++] = {operation, error};
         };
         if (midiConnected) {
             remember("MIDIPortDisconnectSource", MIDIPortDisconnectSource(port, source));
@@ -295,28 +290,30 @@ struct Connection {
         const auto deadline = Clock::now() + std::chrono::seconds(1);
         while ((state->activeAudio.load() != 0 || state->activeMidi.load() != 0) && Clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        Cleanup result{state->activeAudio.load() == 0, state->activeMidi.load() == 0, false};
-        if (!disposed || !result.audioQuiescent) {
-            // A failed disposal must not free a raw callback refcon. This CLI
-            // invokes one session per process, so retain it until process exit.
+        cleanup.audioQuiescent = state->activeAudio.load() == 0;
+        cleanup.midiQuiescent = state->activeMidi.load() == 0;
+        if (!disposed || !cleanup.audioQuiescent) {
+            // A failed disposal must not free a raw callback refcon. Retain it
+            // until process exit and quarantine native sessions process-wide.
             // The disabled gate forces silence if the platform invokes it again.
             static_cast<void>(context.release());
-            result.contextRetained = true;
+            cleanup.contextRetained = true;
         } else {
             context.reset();
         }
-        return result;
+        return cleanup;
     }
 };
 
-volatile std::sig_atomic_t interrupted = 0;
-void interruptLive(int) { interrupted = 1; }
+// Lock-free atomics are signal-safe and also publish across the CLI worker.
+std::atomic<bool> interrupted{false};
+void interruptLive(int) { interrupted.store(true, std::memory_order_relaxed); }
 
 struct InterruptScope {
     using Handler = void (*)(int);
     Handler previous = SIG_ERR;
     InterruptScope() {
-        interrupted = 0;
+        interrupted.store(false, std::memory_order_relaxed);
         previous = std::signal(SIGINT, interruptLive);
         if (previous == SIG_ERR) throw std::runtime_error("Cannot install live-session interrupt handler");
     }
@@ -439,128 +436,164 @@ Json statsJson(const LiveMidiStats& stats) {
         {"panics", stats.panics}, {"faults", stats.faults},
         {"dropped_messages", stats.droppedMessages}, {"dropped_input_chunks", stats.droppedInputChunks},
         {"stream_discontinuities", stats.streamDiscontinuities}, {"malformed_bytes", stats.malformedBytes},
-        {"interrupted_messages", stats.interruptedMessages}, {"peak", stats.peak}, {"stopped", stats.stopped}};
+        {"interrupted_messages", stats.interruptedMessages}, {"peak", stats.peak}, {"stopped", stats.stopped},
+        {"meter_left", stats.meterLeft}, {"meter_right", stats.meterRight},
+        {"panic_discarded_messages", stats.panicDiscardedMessages}};
+}
+// At most one native session owns devices in this process. A failed teardown
+// is a process-wide latch: constructing a new controller cannot retry around it.
+std::atomic<bool> nativeSessionActive{false};
+std::atomic<bool> nativeSessionQuarantined{false};
+
+class NativeLiveSessionBackend final : public LiveSessionBackend {
+public:
+    ~NativeLiveSessionBackend() override { close(); }
+
+    LiveSessionDeviceInfo prepare(const LiveMidiOptions& options) override {
+        if (nativeSessionQuarantined.load())
+            throw std::runtime_error("Native audio cleanup previously failed; quit before restarting");
+        bool expected = false;
+        if (!nativeSessionActive.compare_exchange_strong(expected, true))
+            throw std::runtime_error("A native live session is already active");
+        lease_ = true;
+        // Recheck after admission in case the preceding owner quarantined while
+        // this worker was competing for its lease.
+        if (nativeSessionQuarantined.load())
+            throw std::runtime_error("Native audio cleanup previously failed; quit before restarting");
+        options_ = options;
+        device_ = inspectDevice(options.outputDeviceId);
+        if (!options.outputDeviceUid.empty() && options.outputDeviceUid != device_.uid)
+            throw std::runtime_error("Selected audio device UID no longer matches its ID");
+        const auto format = prepareAudio(connection_, device_);
+        connection_.state->renderer = std::make_unique<LiveMidiRenderer>(format.mSampleRate,
+            connection_.state->maxFrames, options.channel, options.gainDb, options.controls);
+        prepareMidi(connection_, options.sourceUniqueId);
+        verifySelection();
+        return {device_.name, device_.uid, sourceName(connection_.source), format.mSampleRate,
+                device_.bufferFrames, device_.channels, connection_.state->maxFrames};
+    }
+
+    void activate() override {
+        verifySelection();
+        connection_.state->acceptingMidi.store(true);
+        connection_.state->audioEnabled.store(true);
+        connection_.audioStartAttempted = true;
+        check(AudioOutputUnitStart(connection_.unit), "AudioOutputUnitStart");
+    }
+
+    void verifySelection() override {
+        mam::live::verifySelection(connection_, device_, options_.sourceUniqueId);
+    }
+
+    LiveSessionMetrics metrics() const override {
+        const auto& state = *connection_.state;
+        LiveSessionMetrics result;
+        result.rendererAvailable = static_cast<bool>(state.renderer);
+        if (state.renderer) result.renderer = state.renderer->stats();
+        result.completedAudioCallbacks = state.completedAudioCallbacks.load();
+        result.callbackComputeBudgetExceeded = state.overBudgetCallbacks.load();
+        result.maximumCallbackComputeSeconds = static_cast<double>(state.maximumCallbackTicks.load()) * state.secondsPerHostTick;
+        result.platformFaults = state.platformFaults.load();
+        return result;
+    }
+
+    bool setParameter(LiveParameter parameter, float value) override {
+        return connection_.state->renderer && connection_.state->renderer->setParameter(parameter, value);
+    }
+
+    void panic() override {
+        if (connection_.state->renderer) connection_.state->renderer->requestPanic();
+    }
+
+    LiveSessionCleanup close() noexcept override {
+        auto cleanup = connection_.close();
+        if (lease_) {
+            if (!cleanup.complete()) nativeSessionQuarantined.store(true);
+            nativeSessionActive.store(false);
+            lease_ = false;
+        }
+        if (nativeSessionQuarantined.load() && cleanup.complete())
+            cleanup.issues[cleanup.issueCount++] = {"NativeSessionQuarantined", -1};
+        return cleanup;
+    }
+
+private:
+    Connection connection_;
+    LiveMidiOptions options_;
+    DeviceSnapshot device_;
+    bool lease_ = false;
+};
+
+Json startupJson(const LiveMidiOptions& options, const LiveSessionDeviceInfo& device) {
+    return {{"event", "live_started"}, {"instrument", "MAM live acid (TB303 legacy core with explicit outer gate)"},
+        {"source_unique_id", options.sourceUniqueId}, {"source_name", device.sourceName},
+        {"output_device_id", options.outputDeviceId}, {"output_device_name", device.outputName},
+        {"channel", options.channel}, {"gain_db", options.gainDb}, {"requested_seconds", options.seconds},
+        {"control_map", {{"cutoff_cc", options.controls.cutoff},
+                         {"resonance_cc", options.controls.resonance},
+                         {"env_mod_cc", options.controls.envMod}}},
+        {"hardware_nominal_sample_rate_hz", device.sampleRate}, {"hardware_buffer_frames", device.bufferFrames},
+        {"hardware_output_channels", device.outputChannels}, {"selected_output_channels", {1, 2}},
+        {"client_sample_rate_hz", device.sampleRate}, {"client_format", "Float32 interleaved stereo"},
+        {"maximum_callback_frames", device.maximumCallbackFrames}, {"callback_stall_timeout_seconds", 1.0},
+        {"input_timing", "received order at callback boundaries; at most 256 messages per callback; host timestamps are not scheduled"},
+        {"callback_budget_metric", "callback compute time versus frames/client rate; not driver underruns or measured latency"},
+        {"hardware_settings_changed", false}, {"midi_output", false}};
 }
 } // namespace
+
+std::unique_ptr<LiveSessionBackend> makeNativeLiveSessionBackend() {
+    return std::make_unique<NativeLiveSessionBackend>();
+}
 
 int runLiveMidi(const LiveMidiOptions& options, std::ostream& output, std::ostream& diagnostics) {
     try {
         validate(options);
+        InterruptScope interruptScope;
+        // Preserve the existing preactivation startup record. No pipe writes
+        // occur while the service is running; only typed snapshots are polled.
+        LiveSessionController controller(makeNativeLiveSessionBackend,
+            [&](const LiveSessionDeviceInfo& device) { emit(output, startupJson(options, device)); });
+        if (!controller.start(options)) {
+            diagnostics << "Live MIDI: " << controller.snapshot().error << '\n';
+            return 1;
+        }
+        LiveSessionSnapshot result;
+        while (true) {
+            if (interrupted.load(std::memory_order_relaxed)) controller.requestStop();
+            result = controller.snapshot();
+            if (result.state == LiveSessionState::Stopped || result.state == LiveSessionState::Failed) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (!result.error.empty()) diagnostics << "Live MIDI failed: " << result.error << '\n';
+        Json failures = Json::array();
+        const bool failed = result.state == LiveSessionState::Failed;
+        if (failed) failures.push_back({{"reason", result.reason}, {"detail", result.error}});
+        Json cleanupErrors = Json::array();
+        for (uint32_t i = 0; i < result.cleanup.issueCount; ++i) {
+            const auto& issue = result.cleanup.issues[i];
+            cleanupErrors.push_back({{"operation", issue.operation}, {"os_status", issue.status}});
+        }
+        const bool hadRenderer = result.metrics.rendererAvailable;
+        emit(output, {{"event", "live_finished"}, {"status", failed ? "incomplete" : "completed"},
+            {"reason", interrupted.load(std::memory_order_relaxed) && result.reason == "stopped" ? "interrupted" : result.reason},
+            {"audio_started", result.audioStarted}, {"source_unique_id", options.sourceUniqueId},
+            {"output_device_id", options.outputDeviceId}, {"elapsed_seconds", result.elapsedSeconds},
+            {"failure_reasons", failures}, {"renderer", hadRenderer ? statsJson(result.stats) : Json(nullptr)},
+            {"renderer_before_shutdown", hadRenderer ? statsJson(result.beforeShutdown) : Json(nullptr)},
+            {"completed_audio_callbacks", result.metrics.completedAudioCallbacks},
+            {"callback_compute_budget_exceeded", result.metrics.callbackComputeBudgetExceeded},
+            {"maximum_callback_compute_seconds", result.metrics.maximumCallbackComputeSeconds},
+            {"platform_faults", result.metrics.platformFaults},
+            {"audio_callbacks_quiescent", result.cleanup.audioQuiescent},
+            {"midi_callbacks_quiescent", result.cleanup.midiQuiescent},
+            {"callback_context_retained_until_process_exit", result.cleanup.contextRetained},
+            {"shutdown_errors", cleanupErrors}, {"restart_allowed", result.restartAllowed},
+            {"latency_measured", false}, {"audible_playback_accepted", false}});
+        return failed ? 1 : 0;
     } catch (const std::exception& error) {
         diagnostics << "Live MIDI: " << error.what() << '\n';
         return 1;
     }
-    Connection connection;
-    bool failed = false;
-    bool started = false;
-    std::string reason = "duration_elapsed";
-    std::string runtimeError;
-    Json failures = Json::array();
-    Json cleanupErrors = Json::array();
-    const auto entryTime = Clock::now();
-    auto playbackStart = entryTime;
-    std::unique_ptr<InterruptScope> interruptScope;
-    try {
-        interruptScope = std::make_unique<InterruptScope>();
-        const auto device = inspectDevice(options.outputDeviceId);
-        const auto format = prepareAudio(connection, device);
-        connection.state->renderer = std::make_unique<LiveMidiRenderer>(format.mSampleRate,
-            connection.state->maxFrames, options.channel, options.gainDb, options.controls);
-        prepareMidi(connection, options.sourceUniqueId);
-        const auto midiName = sourceName(connection.source);
-        verifySelection(connection, device, options.sourceUniqueId);
-        if (interrupted) throw std::runtime_error("Interrupted before audio activation");
-        emit(output, {{"event", "live_started"}, {"instrument", "MAM live acid (TB303 legacy core with explicit outer gate)"},
-            {"source_unique_id", options.sourceUniqueId}, {"source_name", midiName},
-            {"output_device_id", device.id}, {"output_device_name", device.name},
-            {"channel", options.channel}, {"gain_db", options.gainDb}, {"requested_seconds", options.seconds},
-            {"control_map", {{"cutoff_cc", options.controls.cutoff},
-                             {"resonance_cc", options.controls.resonance},
-                             {"env_mod_cc", options.controls.envMod}}},
-            {"hardware_nominal_sample_rate_hz", device.rate}, {"hardware_buffer_frames", device.bufferFrames},
-            {"hardware_output_channels", device.channels}, {"selected_output_channels", {1, 2}},
-            {"client_sample_rate_hz", format.mSampleRate}, {"client_format", "Float32 interleaved stereo"},
-            {"maximum_callback_frames", connection.state->maxFrames}, {"callback_stall_timeout_seconds", 1.0},
-            {"input_timing", "received order at callback boundaries; at most 256 messages per callback; host timestamps are not scheduled"},
-            {"callback_budget_metric", "callback compute time versus frames/client rate; not driver underruns or measured latency"},
-            {"hardware_settings_changed", false}, {"midi_output", false}});
-        // Reports must be writable before audible activation. No more reports
-        // are written until stopping, so a slow pipe cannot stall the watchdog.
-        playbackStart = Clock::now();
-        LiveSessionWatchdog watchdog(options.seconds);
-        connection.state->acceptingMidi.store(true);
-        connection.state->audioEnabled.store(true);
-        connection.audioStartAttempted = true;
-        check(AudioOutputUnitStart(connection.unit), "AudioOutputUnitStart");
-        started = true;
-        auto nextDeviceCheck = playbackStart;
-        while (true) {
-            const auto stats = connection.state->renderer->stats();
-            if (stats.faults != 0 || connection.state->platformFaults.load() != 0) {
-                reason = "render_or_input_fault"; failed = true; failures.push_back(reason); break;
-            }
-            if (interrupted) { reason = "interrupted"; break; }
-            const auto now = Clock::now();
-            const auto elapsed = std::chrono::duration<double>(now - playbackStart).count();
-            const auto decision = watchdog.check(elapsed, connection.state->completedAudioCallbacks.load());
-            if (decision != LiveWatchdogDecision::Continue) {
-                if (decision == LiveWatchdogDecision::DurationElapsed) break;
-                reason = decision == LiveWatchdogDecision::CallbackStalled ? "audio_callback_stalled" : "invalid_watchdog_clock";
-                failed = true; failures.push_back(reason); break;
-            }
-            if (now >= nextDeviceCheck) {
-                verifySelection(connection, device, options.sourceUniqueId);
-                nextDeviceCheck = now + std::chrono::milliseconds(250);
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    } catch (const std::exception& error) {
-        failed = true;
-        reason = started ? "device_or_runtime_error" : "startup_error";
-        failures.push_back({{"reason", reason}, {"detail", error.what()}});
-        runtimeError = error.what();
-    }
-    // Preserve the latest completed-block voice state before shutdown can clear
-    // the gate. Only copy atomic telemetry here; serialize it after audio stops.
-    // A callback may finish immediately afterwards, so this is not an event log
-    // or an exact last-frame snapshot.
-    const bool hasRenderer = static_cast<bool>(connection.state->renderer);
-    const auto beforeShutdown = hasRenderer ? connection.state->renderer->stats() : LiveMidiStats{};
-    const auto cleanup = connection.close(&cleanupErrors);
-    if (!cleanup.audioQuiescent || !cleanup.midiQuiescent || cleanup.contextRetained || !cleanupErrors.empty()) {
-        failed = true;
-        failures.push_back("cleanup_incomplete");
-    }
-    // Error output can block too; never write it while the audio unit is active.
-    if (!runtimeError.empty()) diagnostics << "Live MIDI failed: " << runtimeError << '\n';
-    try {
-        Json stats = nullptr;
-        if (connection.state->renderer) {
-            const auto finalStats = connection.state->renderer->stats();
-            stats = statsJson(finalStats);
-            if (finalStats.faults != 0 || finalStats.droppedMessages != 0 || finalStats.droppedInputChunks != 0 ||
-                finalStats.streamDiscontinuities != 0 || finalStats.malformedBytes != 0 || finalStats.interruptedMessages != 0 ||
-                connection.state->platformFaults.load() != 0) {
-                failed = true;
-                failures.push_back("final_render_or_input_fault");
-            }
-        }
-        emit(output, {{"event", "live_finished"}, {"status", failed ? "incomplete" : "completed"}, {"reason", reason},
-            {"audio_started", started}, {"source_unique_id", options.sourceUniqueId}, {"output_device_id", options.outputDeviceId},
-            {"elapsed_seconds", std::chrono::duration<double>(Clock::now() - playbackStart).count()},
-            {"failure_reasons", failures}, {"renderer", std::move(stats)},
-            {"renderer_before_shutdown", hasRenderer ? statsJson(beforeShutdown) : Json(nullptr)},
-            {"completed_audio_callbacks", connection.state->completedAudioCallbacks.load()},
-            {"callback_compute_budget_exceeded", connection.state->overBudgetCallbacks.load()},
-            {"maximum_callback_compute_seconds", static_cast<double>(connection.state->maximumCallbackTicks.load()) * connection.state->secondsPerHostTick},
-            {"platform_faults", connection.state->platformFaults.load()},
-            {"audio_callbacks_quiescent", cleanup.audioQuiescent}, {"midi_callbacks_quiescent", cleanup.midiQuiescent},
-            {"callback_context_retained_until_process_exit", cleanup.contextRetained}, {"shutdown_errors", cleanupErrors},
-            {"latency_measured", false}, {"audible_playback_accepted", false}});
-    } catch (const std::exception& error) {
-        diagnostics << "Live MIDI final report failed: " << error.what() << '\n';
-        return 1;
-    }
-    return failed ? 1 : 0;
 }
 } // namespace mam::live

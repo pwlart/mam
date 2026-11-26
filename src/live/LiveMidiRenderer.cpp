@@ -24,6 +24,7 @@ LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
     : synth_(voiceParams(), sampleRate),
       maxFrames_(maxFrames), channel_(channel), controls_(controls),
       gain_(std::pow(10.0f, gainDb / 20.0f)),
+      targetGain_(gain_), targetGainDb_(gainDb),
       attackStep_(static_cast<float>(1.0 / (sampleRate * 0.005))),
       releaseStep_(static_cast<float>(1.0 / (sampleRate * 0.040))),
       controlSmooth_(static_cast<float>(1.0 - std::exp(-1.0 / (sampleRate * 0.005)))) {
@@ -37,6 +38,9 @@ LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
         throw std::invalid_argument("Live MIDI gain must be -60..-6 dB");
     if (!controls.valid())
         throw std::invalid_argument("Live MIDI CC routes must be distinct, 0..119 excluding sustain CC64");
+    for (auto& request : parameterRequests_)
+        request.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+    gainDbTarget_.store(gainDb, std::memory_order_relaxed);
 }
 
 void LiveMidiRenderer::receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept {
@@ -45,6 +49,33 @@ void LiveMidiRenderer::receive(std::span<const uint8_t> bytes, uint64_t hostTime
 
 void LiveMidiRenderer::requestStop() noexcept {
     stopped_.store(true, std::memory_order_release);
+}
+
+bool LiveMidiRenderer::setParameter(LiveParameter parameter, float value) noexcept {
+    if (!validLiveParameter(parameter, value) || stopped_.load(std::memory_order_acquire)) return false;
+    parameterRequests_[static_cast<size_t>(parameter)].store(value, std::memory_order_release);
+    return true;
+}
+
+void LiveMidiRenderer::requestPanic() noexcept {
+    panicRequested_.store(true, std::memory_order_release);
+}
+
+void LiveMidiRenderer::applyParameters() noexcept {
+    for (size_t index = 0; index < parameterRequests_.size(); ++index) {
+        const float value = parameterRequests_[index].exchange(
+            std::numeric_limits<float>::quiet_NaN(), std::memory_order_acq_rel);
+        if (!std::isfinite(value)) continue;
+        switch (static_cast<LiveParameter>(index)) {
+            case LiveParameter::CutoffHz: targetCutoff_ = value; break;
+            case LiveParameter::Resonance: targetResonance_ = value; break;
+            case LiveParameter::EnvelopeMod: targetEnvMod_ = value; break;
+            case LiveParameter::GainDb:
+                targetGainDb_ = value;
+                targetGain_ = std::pow(10.0f, value / 20.0f);
+                break;
+        }
+    }
 }
 
 bool LiveMidiRenderer::inputFault() const noexcept {
@@ -59,6 +90,7 @@ bool LiveMidiRenderer::fail(std::span<float> output) noexcept {
     stopped_.store(true, std::memory_order_release);
     if (!silenced_) { panic(); silenced_ = true; }
     std::fill(output.begin(), output.end(), 0.0f);
+    meter_.store(0, std::memory_order_relaxed);
     publishVoiceState();
     return false;
 }
@@ -192,6 +224,7 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
     if (stopped_.load(std::memory_order_acquire)) {
         if (!silenced_) { panic(); silenced_ = true; }
         std::fill(output.begin(), output.end(), 0.0f);
+        meter_.store(0, std::memory_order_relaxed);
         publishVoiceState();
         return true;
     }
@@ -199,7 +232,20 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
     const auto oldFrames = renderedFrames_.load(std::memory_order_relaxed);
     if (frames > std::numeric_limits<uint64_t>::max() - oldFrames) return fail(output);
 
+    applyParameters();
     hardware::MidiMessage message;
+    if (panicRequested_.exchange(false, std::memory_order_acq_rel)) {
+        panic();
+        uint64_t discarded = 0;
+        for (; discarded < hardware::MidiInbox::capacity() && inbox_.pop(message); ++discarded) {}
+        panicDiscardedMessages_.fetch_add(discarded, std::memory_order_relaxed);
+        if (inputFault()) return fail(output);
+        std::fill(output.begin(), output.end(), 0.0f);
+        meter_.store(0, std::memory_order_relaxed);
+        renderedFrames_.store(oldFrames + frames, std::memory_order_relaxed);
+        publishVoiceState();
+        return true;
+    }
     for (size_t count = 0; count < 256 && inbox_.pop(message); ++count) {
         messages_.fetch_add(1, std::memory_order_relaxed);
         handle(message);
@@ -207,6 +253,7 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
     }
     if (inputFault()) return fail(output);
     float maximum = peak_.load(std::memory_order_relaxed);
+    float blockMaximum = 0;
     for (uint32_t frame = 0; frame < frames; ++frame) {
         if (amplitude_ < targetAmplitude_)
             amplitude_ = std::min(targetAmplitude_, amplitude_ + attackStep_);
@@ -215,6 +262,9 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         cutoff_ += controlSmooth_ * (targetCutoff_ - cutoff_);
         resonance_ += controlSmooth_ * (targetResonance_ - resonance_);
         envMod_ += controlSmooth_ * (targetEnvMod_ - envMod_);
+        // Exactly unchanged when no gain command was received; a new target
+        // uses the same five-millisecond smoothing policy as filter controls.
+        gain_ += controlSmooth_ * (targetGain_ - gain_);
         synth_.params().cutoffHz = cutoff_;
         synth_.params().resonance = resonance_;
         synth_.params().envMod = envMod_;
@@ -225,21 +275,28 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         output[static_cast<size_t>(frame) * 2] = sample;
         output[static_cast<size_t>(frame) * 2 + 1] = sample;
         maximum = std::max(maximum, std::abs(sample));
+        blockMaximum = std::max(blockMaximum, std::abs(sample));
     }
     // A stop or detected loss arriving during DSP silences this entire block.
     if (inputFault()) return fail(output);
     if (stopped_.load(std::memory_order_acquire)) {
         if (!silenced_) { panic(); silenced_ = true; }
         std::fill(output.begin(), output.end(), 0.0f);
+        meter_.store(0, std::memory_order_relaxed);
     } else {
         peak_.store(maximum, std::memory_order_relaxed);
         renderedFrames_.store(oldFrames + frames, std::memory_order_relaxed);
+        meter_.store(blockMaximum, std::memory_order_relaxed);
     }
     publishVoiceState();
     return true;
 }
 
 void LiveMidiRenderer::publishVoiceState() noexcept {
+    cutoffTarget_.store(targetCutoff_, std::memory_order_relaxed);
+    resonanceTarget_.store(targetResonance_, std::memory_order_relaxed);
+    envModTarget_.store(targetEnvMod_, std::memory_order_relaxed);
+    gainDbTarget_.store(targetGainDb_, std::memory_order_relaxed);
     uint32_t held = 0, sustained = 0;
     for (const auto& key : keys_) {
         if (key.pressed) ++held;
@@ -272,6 +329,12 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.malformedBytes = inbox_.malformedBytes();
     result.interruptedMessages = inbox_.interruptedMessages();
     result.peak = peak_.load(std::memory_order_relaxed);
+    result.meterLeft = result.meterRight = meter_.load(std::memory_order_relaxed);
+    result.cutoffHz = cutoffTarget_.load(std::memory_order_relaxed);
+    result.resonance = resonanceTarget_.load(std::memory_order_relaxed);
+    result.envelopeMod = envModTarget_.load(std::memory_order_relaxed);
+    result.gainDb = gainDbTarget_.load(std::memory_order_relaxed);
+    result.panicDiscardedMessages = panicDiscardedMessages_.load(std::memory_order_relaxed);
     result.stopped = stopped_.load(std::memory_order_acquire);
     const auto state = voiceState_.load(std::memory_order_relaxed);
     result.heldKeys = state & 0xff;

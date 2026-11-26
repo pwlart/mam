@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LiveMidiControlMap.hpp"
+#include "LiveParameters.hpp"
 #include "../hardware/MidiInbox.hpp"
 #include "../instruments/tb303/Tb303ExtSynth.hpp"
 #include <array>
@@ -17,6 +18,11 @@ struct LiveMidiStats {
     uint64_t droppedMessages = 0, droppedInputChunks = 0, streamDiscontinuities = 0;
     uint64_t malformedBytes = 0, interruptedMessages = 0;
     float peak = 0;
+    // Latest completed block (not a peak-hold meter or an atomic snapshot of
+    // every field below). The voice is currently mono duplicated into L/R.
+    float meterLeft = 0, meterRight = 0;
+    float cutoffHz = 800, resonance = 0.3f, envelopeMod = 0.5f, gainDb = -18;
+    uint64_t panicDiscardedMessages = 0;
     bool stopped = false;
     // One coherent voice snapshot from the latest completed render block.
     // Counts above may advance independently; this is not an event trace.
@@ -26,7 +32,7 @@ struct LiveMidiStats {
 };
 
 // One audio consumer owns all voice state. MIDI callbacks may call receive();
-// control may call requestStop()/stats(). Construction precedes both. Destruction
+// control may call requestStop()/setParameter()/requestPanic()/stats(). Construction precedes both. Destruction
 // requires all callers to have stopped. This path does not use the graph queue.
 // Input is applied in received order at block boundaries, at most 256 messages
 // per call. Host timestamps are not mapped to audio frames in this first mode.
@@ -37,6 +43,15 @@ public:
     void receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept;
     bool renderBlock(std::span<float> interleavedStereo, uint32_t frames) noexcept;
     void requestStop() noexcept;
+    // Coalescing latest-value requests, independent of the MIDI inbox. Finite
+    // in-range requests are applied before MIDI at the next nonzero block;
+    // MIDI in that block wins conflicting filter targets. No queue or wait.
+    bool setParameter(LiveParameter parameter, float value) noexcept;
+    // At the next nonzero block: clear held/sustained voices, discard at most
+    // inbox capacity complete messages (including all queued at observation),
+    // and silence that block. Arrivals after this drain play on later blocks.
+    // Requests coalesce; the discarded count is explicit in telemetry.
+    void requestPanic() noexcept;
     LiveMidiStats stats() const noexcept;
 
 private:
@@ -54,6 +69,7 @@ private:
     void panic() noexcept;
     void resetControllers() noexcept;
     void publishVoiceState() noexcept;
+    void applyParameters() noexcept;
     bool inputFault() const noexcept;
     bool fail(std::span<float> output) noexcept;
 
@@ -67,7 +83,7 @@ private:
     const uint32_t maxFrames_;
     const uint8_t channel_;
     const LiveMidiControlMap controls_;
-    const float gain_;
+    float gain_, targetGain_, targetGainDb_;
     const float attackStep_, releaseStep_;
     uint64_t order_ = 0;
     int activeNote_ = -1;
@@ -83,6 +99,11 @@ private:
     std::atomic<uint64_t> duplicateNoteOns_{0}, noteOffs_{0}, unmatchedNoteOffs_{0};
     std::atomic<uint32_t> voiceState_{0};
     std::atomic<float> peak_{0};
+    std::atomic<float> meter_{0};
+    std::array<std::atomic<float>, 4> parameterRequests_{};
+    std::atomic<float> cutoffTarget_{800}, resonanceTarget_{0.3f}, envModTarget_{0.5f}, gainDbTarget_{-18};
+    std::atomic<bool> panicRequested_{false};
+    std::atomic<uint64_t> panicDiscardedMessages_{0};
 };
 
 } // namespace mam::live

@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 262 native CTest cases: 229 doctest units and 33
+The current development suite has 285 native CTest cases: 252 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -107,6 +107,17 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   `mam_core`. Literal generated samples exercise ordinary/prepared processing,
   event lookup, invalidation, diagnostics and default arguments. Prepared move
   construction and assignment retain short/long IDs after source destruction.
+- Console lifecycle tests inject a fake device backend for repeated sessions,
+  cancellation during preparation, confirmed activation, parameter admission,
+  startup/runtime faults, teardown and restart prohibition after incomplete
+  cleanup. C bridge construction/invalid requests never activate devices.
+  Independent GUI parameter slots, gain smoothing, bounded Panic and meters
+  have generated/concurrent tests; the callback allocation probe includes a
+  full 1,023-message Panic drain and parameter requests.
+- `bash tools/test_console.sh` separately builds/runs Swift console fixtures
+  without a device. `bash tools/build_console.sh` builds the app; its Swift 6
+  compiler enforces actor/sendability checks. These do not establish hardware
+  behavior, GUI accessibility or compatibility with every supported macOS.
 - Standalone factory and session consumers include their public header first
   and link only `mam_nodes` or `mam_session_runtime`. They exercise construction,
   destruction, moved methods and default arguments without borrowing the

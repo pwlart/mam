@@ -7,6 +7,8 @@ See [governance](../GOVERNANCE.md) for how changes are reviewed.
 | Priority | Work | Done when |
 | --- | --- | --- |
 | P0 | Extend realtime coverage and live-device verification | Exercise every supported node/configuration, C allocators, waits and deadline behavior; validate CoreAudio negotiation and fault recovery on hardware |
+| P1 | Native macOS console and reusable live-session lifecycle | SwiftUI uses an owned session controller shared with the CLI; repeated start/stop, startup cancellation, panic, device loss and quit have explicit outcomes |
+| P1 | Supervised engine process and typed control transport | A gRPC candidate proves Swift/C++ calls, bounded telemetry, version negotiation, stale-session rejection and disconnect shutdown; core builds remain offline |
 | P1 | Rational beat-to-frame timing | Long-duration tempo/swing cases have explicit frame-error bounds; fractional rates no longer accumulate truncation |
 | P1 | Unify offline session duration planning | Loop counts, rack overrides, command lengths and tails share a declared frame policy; short/generated sessions prove exact planned end frames |
 | P1 | Stable structured failure diagnostics | Categorize invalid input, task failure and cancellation consistently; report locations and declare safe retry boundaries |
@@ -24,6 +26,12 @@ not yet used by transport or playback; the P1 timing item remains open.
 [C++ implementation extraction](CPP-BOUNDARIES.md) proceeds separately from
 sound/timing changes, with explicit target dependencies and local validation.
 
+- Added the first [SwiftUI console](MACOS-CONSOLE.md) and a reusable live-session
+  controller shared with the CLI. Explicit lifecycle, independent parameter
+  commands, bounded Panic, sample-peak meters, stable device identity and
+  validated portable presets have generated tests. Initial preset values are
+  admitted before activation. The console uses a replaceable in-process
+  adapter; its hardware audition and supervised RPC transport remain open.
 - Added read-only hardware discovery and a timed MIDI 1 input monitor, with
   explicit source IDs, bounded buffering and loss/discontinuity reporting.
   Generated decoder/concurrency/CLI tests do not establish physical-device
@@ -94,6 +102,28 @@ loop-count planning still use legacy arithmetic. Those issues remain separate
 from corrected frame placement/export layout and the unintegrated rational-clock API.
 
 ## Next implementation sequence
+
+The selected product direction is a native SwiftUI control console over the
+C++20 engine. [Console architecture](CONSOLE-ARCHITECTURE.md) records the
+transport decision and acceptance gates. Bring lifecycle management and the
+live parameter metadata subset forward; this does not close the wider schema
+or realtime coverage items.
+
+1. Build the owned live-session service, device-free failure tests and first
+   console: explicit device selection, Start/Stop/Panic, acid controls, meters,
+   MIDI activity and portable sound presets. Keep CLI sound compatibility.
+2. Verify the console on hardware, including repeated sessions, key release,
+   controls and stopping during startup. A build or fake backend is not this check.
+3. Add a supervised engine process through the replaceable backend interface.
+   Prefer a gRPC Swift/C++ proof before selecting runtime dependencies; compare
+   Cap'n Proto if its C++ capability model outweighs the Swift binding cost.
+   Keep commands/telemetry off the callback, with local-only access by default.
+4. Add offline render jobs and comparison/progress in the console. Complete
+   duration planning and rational timing before an arrangement/automation UI.
+
+The first console uses an in-process native adapter. It is not an RPC host,
+plugin host, timeline editor or crash-isolated engine. RPC implementation,
+dependency provisioning and supervision remain separately testable milestones.
 
 Hardware verification starts with discovery/input monitoring, then the explicitly
 routed live acid command. Basic key-to-sound operation, release and reported

@@ -1,12 +1,16 @@
 #pragma once
 
 #include "LiveMidiControlMap.hpp"
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <string>
 
 namespace mam::live {
 
-// A deliberate, short keyboard session. IDs come from current hardware inventory;
+// An explicitly routed keyboard session. IDs come from current hardware inventory;
 // there is no implicit source/output selection or device-setting mutation.
+// The controller accepts seconds=0 until stopped; CLI parsing requires 1..300.
 struct LiveMidiOptions {
     int32_t sourceUniqueId = 0;
     uint32_t outputDeviceId = 0;
@@ -14,6 +18,11 @@ struct LiveMidiOptions {
     uint8_t channel = 1;
     float gainDb = -18.0f;
     LiveMidiControlMap controls;
+    // Optional stable identity supplied by persistent GUI selections.
+    std::string outputDeviceUid;
+    // Optional preset: cutoff Hz, resonance, envelope modulation. Applied
+    // after preparation and before activation, never inferred from UI defaults.
+    std::optional<std::array<float, 3>> initialParameters;
 };
 
 } // namespace mam::live

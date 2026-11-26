@@ -27,9 +27,12 @@ add_executable(mam_tests
     test_live_midi_cli.cpp
     test_live_watchdog.cpp
     test_live_audio_buffers.cpp
+    test_live_controls.cpp
+    test_live_session_controller.cpp
+    test_console_bridge.cpp
 )
 target_include_directories(mam_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app mam_hardware_cli mam_live_platform mam_live_core mam_live_cli mam_midi)
+target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app mam_hardware_cli mam_live_platform mam_live_core mam_live_cli mam_midi mam_console_bridge)
 mam_configure_target(mam_tests)
 include(${PROJECT_SOURCE_DIR}/vendor/doctest/cmake/doctest.cmake)
 doctest_discover_tests(mam_tests TEST_PREFIX "unit." PROPERTIES TIMEOUT 30 LABELS unit)
