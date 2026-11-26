@@ -84,6 +84,15 @@ add_library(mam_session_runtime STATIC src/session/SessionRuntime.hpp src/sessio
 target_link_libraries(mam_session_runtime PUBLIC mam_core PRIVATE mam_nodes)
 add_library(mam_app STATIC src/app/CliOptions.cpp src/app/SessionPlayback.cpp)
 target_link_libraries(mam_app PUBLIC mam_render mam_session)
+# Hardware diagnostics are an input/control boundary, separate from rendering.
+# Parser/inbox and CLI tests do not create CoreAudio/CoreMIDI clients.
+add_library(mam_midi STATIC src/hardware/MidiDecoder.cpp src/hardware/MidiInbox.cpp)
+add_library(mam_hardware_cli STATIC src/app/HardwareCli.cpp src/hardware/MidiReport.cpp)
+target_link_libraries(mam_hardware_cli PUBLIC mam_dependencies)
+add_library(mam_hardware STATIC src/hardware/AudioDevices.cpp src/hardware/MidiDevices.cpp)
+target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_hardware_cli Threads::Threads
+    "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
+target_compile_options(mam_hardware PRIVATE -fblocks)
 add_executable(mam
     src/main.cpp
     src/tools/BuildInfo.cpp
@@ -111,7 +120,7 @@ target_compile_definitions(mam PRIVATE
 )
 
 target_link_libraries(mam_render INTERFACE mam_core mam_dsp mam_io mam_nodes mam_session_runtime)
-target_link_libraries(mam PUBLIC mam_render mam_app)
+target_link_libraries(mam PUBLIC mam_render mam_app PRIVATE mam_hardware mam_hardware_cli)
 
 target_compile_definitions(mam PRIVATE MACOSX)
 # Consumers of the header-based I/O API (including tests) need these too.
@@ -138,7 +147,7 @@ add_custom_command(
 )
 add_custom_target(docs DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/docs/ParamTables.md)
 
-foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam gen_params)
+foreach(tgt IN ITEMS mam_core mam_dsp mam_io mam_nodes mam_session mam_session_runtime mam_app mam_midi mam_hardware_cli mam_hardware mam gen_params)
     mam_configure_target(${tgt})
 endforeach()
 

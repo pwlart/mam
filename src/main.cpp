@@ -48,6 +48,9 @@
 #include "tools/PythonTools.hpp"
 #include "tools/BuildInfo.hpp"
 #include "app/CliOptions.hpp"
+#include "app/HardwareCli.hpp"
+#include "hardware/AudioDevices.hpp"
+#include "hardware/MidiDevices.hpp"
 #include "app/SessionPlayback.hpp"
 #include "app/GraphPlayback.hpp"
 #include "session/SessionFeeding.hpp"
@@ -600,6 +603,14 @@ int main(int argc, char** argv) {
     return runPythonTools(argc - 2, argv + 2);
   if (entry == mam::app::CliEntry::Stems)
     return runStemRenderer(argc - 2, argv + 2);
+  if (entry == mam::app::CliEntry::Hardware) {
+    std::vector<std::string_view> arguments;
+    for (int index = 2; index < argc; ++index) arguments.emplace_back(argv[index]);
+    const mam::hardware::HardwareServices services{
+        mam::hardware::discoverAudioDevices, mam::hardware::discoverMidiDevices,
+        mam::hardware::monitorMidi};
+    return mam::hardware::runHardwareCommand(arguments, services, std::cout, std::cerr);
+  }
   mam::app::CliOptions options;
   std::fprintf(stderr, "mam -- version %s starting up (revision %s)\n", mamVersion(), mamGitRevision());
   if (auto result = mam::app::parseCliOptions(argc, argv, options)) return *result;

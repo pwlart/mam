@@ -19,9 +19,13 @@ add_executable(mam_tests
     test_random_rendering.cpp
     test_seed_config.cpp
     test_session_loop.cpp
+    test_hardware_cli.cpp
+    test_midi_decoder.cpp
+    test_midi_inbox.cpp
+    test_midi_report.cpp
 )
 target_include_directories(mam_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app)
+target_link_libraries(mam_tests PRIVATE doctest::doctest mam_render mam_app mam_hardware_cli mam_midi)
 mam_configure_target(mam_tests)
 include(${PROJECT_SOURCE_DIR}/vendor/doctest/cmake/doctest.cmake)
 doctest_discover_tests(mam_tests TEST_PREFIX "unit." PROPERTIES TIMEOUT 30 LABELS unit)
@@ -85,6 +89,9 @@ add_test(NAME cli.random_seed_audio COMMAND ${CMAKE_COMMAND}
     -DMAM=$<TARGET_FILE:mam> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/random-seed-cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/random_seed_cli.cmake)
 set_tests_properties(cli.random_seed_audio PROPERTIES TIMEOUT 60 LABELS integration)
+add_test(NAME cli.hardware_dispatch COMMAND ${CMAKE_COMMAND}
+    -DMAM=$<TARGET_FILE:mam> -P ${CMAKE_CURRENT_SOURCE_DIR}/hardware_cli.cmake)
+set_tests_properties(cli.hardware_dispatch PROPERTIES TIMEOUT 40 LABELS integration)
 add_executable(mam_session_export_inspector session_export_cli.cpp)
 mam_configure_target(mam_session_export_inspector)
 foreach(case IN ITEMS mono_even mono_odd stereo_odd default_stereo mono_loop stereo_loop pcm16 pcm24

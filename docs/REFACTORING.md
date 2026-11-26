@@ -258,6 +258,25 @@ Twenty-two saved-build stereo graph/session render pairs remain bit-exact at
 cover 48 kHz WAV, not AIFF/CAF. Debug, TSan and Python presets were not rerun;
 this slice changes no concurrency, Python bridge or production audio.
 
+## Eleventh slice: read-only hardware discovery and MIDI monitoring
+
+Compiled `mam_midi`, `mam_hardware_cli` and `mam_hardware` targets separate pure
+byte decoding/inbox state, CLI/reporting and platform discovery/input services.
+No audio renderer or DSP implementation changes. The CLI lists hardware
+properties and monitors one explicitly selected MIDI source for a bounded
+capture window, with named loss/discontinuity counters and owned callback state.
+It neither plays instruments nor transmits MIDI. See
+[hardware diagnostics](HARDWARE-DIAGNOSTICS.md) for formats, local verification,
+blocking-output/OS-call limits and the remaining playback integration work.
+
+Thirty-three new tests bring the native suite to 215 cases, passing in default,
+debug, ASan, UBSan and TSan. They cover pure decoding, concurrent admission,
+report vectors and CLI dispatch through fake services. The release/LTO build
+succeeds. Actual HAL properties, MIDI callback delivery and platform lifecycle
+still require opt-in hardware verification; the generated tests do not prove
+them. The Python preset was not rerun. Source/history scans, repository hygiene
+and shell syntax checks pass; no production audio or physical playback changes.
+
 ## Remaining scope
 
 Broader node/device coverage, rational transport time, clap noise bias,

@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 182 native CTest cases: 153 doctest units and 29
+The current development suite has 215 native CTest cases: 185 doctest units and 30
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -76,6 +76,17 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   uses release/acquire synchronization; this is not a full realtime race audit.
 - CLI parsing and rack planning run without devices; existing defaults, aliases,
   failure exits, prefixing, solo/mute and legacy transport rounding are covered.
+- Hardware CLI tests inject fake discovery/monitor services, verify strict ID
+  and duration parsing, preserve partial errors, and prove help/invalid arguments
+  never call device services. An executable dispatch check also bypasses engine
+  startup. Pure MIDI tests cover all channel-message families, raw zero-velocity
+  note-on, running status, packet splits, realtime interleaving, SysEx omission,
+  malformed input and timestamps. Known JSON vectors test note/pressure/pitch
+  formatting. Inbox tests cover full/wrap, forced contention, reordered chunks
+  and concurrent producer/consumer admission with explicit losses. Tests never
+  open CoreMIDI or transmit/record a real performance. Actual device properties,
+  callback delivery and platform cleanup require separate opt-in verification;
+  see [hardware diagnostics](HARDWARE-DIAGNOSTICS.md).
 - Standalone factory and session consumers include their public header first
   and link only `mam_nodes` or `mam_session_runtime`. They exercise construction,
   destruction, moved methods and default arguments without borrowing the

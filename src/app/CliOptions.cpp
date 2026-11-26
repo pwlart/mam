@@ -10,12 +10,14 @@ CliEntry selectCliEntry(int argc, const char* const argv[]) {
   if (argc == 2 && std::strcmp(argv[1], "--build-info") == 0) return CliEntry::BuildInfo;
   if (argc > 1 && std::strcmp(argv[1], "tools") == 0) return CliEntry::PythonTools;
   if (argc > 1 && std::strcmp(argv[1], "stems") == 0) return CliEntry::Stems;
+  if (argc > 1 && std::strcmp(argv[1], "hardware") == 0) return CliEntry::Hardware;
   return CliEntry::Legacy;
 }
 
 void printCliUsage(const char* exe, std::FILE* diagnostics) {
   std::fprintf(diagnostics, "Build provenance: %s --build-info (JSON; no audio device)\n", exe);
   std::fprintf(diagnostics, "Offline tools: %s tools doctor | tools run JOB.json | stems render JOB.json\n", exe);
+  std::fprintf(diagnostics, "Hardware diagnostics: %s hardware --help (read-only audio/MIDI discovery and MIDI input monitor)\n", exe);
   std::fprintf(diagnostics,
                "Usage: %s [--f0 Hz] [--fend Hz] [--pitch-decay ms] [--amp-decay ms]\n"
                "          [--gain 0..1] [--bpm N] [--click 0..1]\n"

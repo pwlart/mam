@@ -6,6 +6,8 @@ Use `./build/default/mam --help` for the complete engine option list.
 | Task | Command |
 | --- | --- |
 | Build identity, JSON, no device | `./build/default/mam --build-info` |
+| Read-only audio/MIDI inventory | `./build/default/mam hardware list` |
+| Interactive local MIDI check | `bash tools/check_hardware.sh` |
 | Native synthesis | `./build/default/mam --rack examples/digitalmania/pulse.json --wav build/pulse-001.wav --sr 44100 --duration 12 --random-seed 12` |
 | Frame-accurate PCM assembly | `./build/default/mam stems render path/to/mix.json` |
 | Optional Python capability report | `./build/default/mam tools doctor` |
@@ -14,6 +16,10 @@ Use `./build/default/mam --help` for the complete engine option list.
 A graph render without `--wav` may open the audio device. Start with offline
 rendering. The live session path has known startup and callback limitations;
 see [the roadmap](ROADMAP.md).
+
+The [hardware guide](HARDWARE-DIAGNOSTICS.md) explains input-only MIDI monitoring,
+explicit source IDs, report fields and capture limits. These commands never
+start audio playback, transmit MIDI or play instruments from the keyboard.
 
 ## Offline mixing and jobs
 

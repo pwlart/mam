@@ -61,6 +61,8 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
   chip synthesis, schema validation, decoding and export.
 - JSON build identity, generated-fixture tests, doctest, and separate
   debug/ASan/UBSan/TSan presets.
+- Read-only CoreAudio/CoreMIDI inventory and a timed MIDI input monitor with
+  explicit source selection and loss reporting. See [hardware diagnostics](docs/HARDWARE-DIAGNOSTICS.md).
 
 MAM is not yet a DAW, a VST/AU host, a Linux/Windows application or a
 cycle-accurate chip emulator. Native strict JSON Schema validation is explicitly

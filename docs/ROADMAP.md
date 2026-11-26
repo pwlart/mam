@@ -24,6 +24,12 @@ not yet used by transport or playback; the P1 timing item remains open.
 [C++ implementation extraction](CPP-BOUNDARIES.md) proceeds separately from
 sound/timing changes, with explicit target dependencies and local validation.
 
+- Added read-only hardware discovery and a timed MIDI 1 input monitor, with
+  explicit source IDs, bounded buffering and loss/discontinuity reporting.
+  Generated decoder/concurrency/CLI tests do not establish physical-device
+  operation. [Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) precedes device
+  selection, callback timing, recovery tests and MIDI-to-synth integration;
+  the P0 hardware verification item remains open.
 - Corrected CLI session export to retain mono/stereo channel layout and report
   the actual frame count. Unsupported parsed session/bus channel counts fail
   before graph loading. This closes the export-layout part of the planning
@@ -71,6 +77,12 @@ loop-count planning still use legacy arithmetic. Those issues remain separate
 from corrected frame placement/export layout and the unintegrated rational-clock API.
 
 ## Next implementation sequence
+
+Hardware verification starts with the new discovery/input-monitor commands.
+Next add deliberate audio-device selection, client-versus-hardware rate/buffer
+reporting and a wall-clock watchdog before controlled playback/recovery tests.
+MIDI voice control needs explicit note-off/sustain/panic and clock/queue design.
+This hardware work can proceed ahead of the offline planning sequence below.
 
 1. Define and test one offline duration plan covering rack overrides, commands,
    offsets, loop counts and tails. Keep the intended audible differences explicit.

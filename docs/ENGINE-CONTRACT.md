@@ -14,12 +14,18 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Offline session repetition | Partition requested frames, reset/render each nonempty segment, concatenate complete interleaved frames | Preserve declared reset/tail/statistics policy; separate placement corrections from planning and musical timing |
 | Native stem render | Fixed manifest order; bounded PCM reads/writes; integer frame placement | Preserve source windows, summation order and format contracts; publish completion last |
 | Python jobs | Separate optional process, timeout, strict job schema, provenance/cache | File-based boundaries; no Python execution or package installation in the callback |
+| Hardware diagnostics | Read-only inventory and explicitly selected input-only MIDI monitoring | Bounded callback storage, explicit losses, no audio activation or second producer on the audio command queue |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
 The device-free callback harness measures first/variable blocks and detects C++
 allocations and stdout/stderr writes in its fixtures. It does not monitor all C
 allocators, system calls or waits and cannot establish glitch-free device playback
 or safety of concurrent live edits. See [prepared realtime](PREPARED-REALTIME.md).
+
+[Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) reports hardware properties
+separately from client stream formats and measurements. A capture deadline is
+independent of incoming messages; platform calls or blocking output can still
+delay exit. Discovery and generated MIDI tests do not verify a physical device.
 
 The [offline session contract](OFFLINE-SESSIONS.md) defines remainder placement,
 zero-loop behavior, output-size guards and last-segment statistics. Its corrected
