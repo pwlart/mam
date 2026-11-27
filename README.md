@@ -78,7 +78,9 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
   no microphone input or automatic disk recording.
   Requested/applied control feedback helps investigate parameter discrepancies.
 - Live L/R waveforms and a twenty-band LED spectrum display in the Signal panel.
-  Both read recent generated output without changing it; Hold freezes the view.
+  Both read recent generated output without changing it. **Live** is selected
+  by default; **Hold** freezes only the view. Audio position advances with new
+  frames, and silent output is identified explicitly.
   Waveform-only zoom offers 1×, 4× (default) and 16× with a labelled amplitude scale.
   The spectrum is an EQ-style frequency visualization, not an audio equalizer.
 

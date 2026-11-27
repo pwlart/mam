@@ -144,8 +144,13 @@ normalization, EQ processing or sample-accurate display timing is implied.
 
 The model limits visualization polling to about 15 Hz and admits only one
 request at a time. Session generations reject stale results after a new Start
-or shutdown. Hold suspends visualization requests without suspending playback;
-Stop retains the last view, and a new Start clears it. Display errors remain
+or shutdown. Live is the default mode; explicit mode selection is idempotent,
+so selecting Live again cannot invalidate its in-flight result. Hold suspends
+visualization requests without suspending playback; resuming requests a fresh
+frame immediately when the outstanding slot is free. Stop retains the last
+view, and a new Start clears it and resets Live. The displayed audio position
+comes from the observed end frame and session rate, not a free-running UI timer;
+silent completed output is labelled separately from an unavailable snapshot. Display errors remain
 separate from session failure. The waveform/spectrum and WAV export are separate
 readers: holding a view does not hold the export history.
 

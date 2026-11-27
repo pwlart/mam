@@ -333,10 +333,17 @@ final class ConsoleModel: ObservableObject {
     }
 
     func toggleVisualizationHold() {
-        guard !terminating else { return }
-        visualizationHeld.toggle()
+        setVisualizationHeld(!visualizationHeld)
+    }
+
+    func setVisualizationHeld(_ held: Bool) {
+        guard !terminating, held != visualizationHeld else { return }
+        visualizationHeld = held
         visualizationEpoch &+= 1
-        if !visualizationHeld { lastVisualizationRequest = nil }
+        if !held {
+            lastVisualizationRequest = nil
+            pollVisualization()
+        }
     }
 
     // Called by the view's regular tick. Monotonic throttling and a single

@@ -783,6 +783,7 @@ struct ConsoleStateTests {
         try await test("signal analysis is running-only and limited to one request at fifteen hertz") {
             var now = ContinuousClock.now
             let (model, backend) = try await readyModel(visualizationNow: { now })
+            try require(!model.visualizationHeld, "A newly opened console did not default to Live")
             model.pollVisualization()
             try require(backend.visualizationCount == 0, "Idle polling analyzed or activated a device")
             model.start()
@@ -790,6 +791,7 @@ struct ConsoleStateTests {
             try await until("visual fixture session status requested") { backend.pendingSnapshots == 1 }
             try backend.deliverSnapshot(.running, values: model.parameters.map { $0.defaultValue })
             try await until("visual fixture running") { model.snapshot.state == .running }
+            try require(!model.visualizationHeld, "Starting playback unexpectedly held the display")
             model.pollVisualization()
             now = now.advanced(by: .seconds(1))
             for _ in 0..<100 { model.pollVisualization() }
@@ -807,6 +809,47 @@ struct ConsoleStateTests {
             model.pollVisualization()
             try require(backend.visualizationCount == 3, "Analysis did not resume at its next interval")
             try require(backend.startRequests.count == 1 && backend.stopCount == 0 && backend.controlRequests.isEmpty, "Visualization changed playback")
+        }
+
+        try await test("selecting Live repeatedly preserves the outstanding frame and request bound") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await runningModel(visualizationNow: { now })
+            model.pollVisualization()
+            for _ in 0..<20 { model.setVisualizationHeld(false) }
+            try require(!model.visualizationHeld && backend.visualizationCount == 1 && backend.pendingVisualizations == 1,
+                        "Selecting the current Live mode queued more analysis or selected Hold")
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("Live-selected in-flight result retained") { model.visualization.endFrame == 8192 }
+            for _ in 0..<20 { model.setVisualizationHeld(false) }
+            try require(backend.visualizationCount == 1, "Repeated Live selection bypassed the polling cadence")
+            now = now.advanced(by: .milliseconds(67))
+            model.pollVisualization()
+            try require(backend.visualizationCount == 2, "Live selection stopped subsequent analysis")
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 12288)))
+            try await until("Live-selected stream advances") { model.visualization.endFrame == 12288 }
+            try require(backend.startRequests.count == 1 && backend.stopCount == 0 && backend.controlRequests.isEmpty,
+                        "Changing display mode changed audio playback")
+        }
+
+        try await test("explicit Live resumes held analysis immediately without waiting for another view tick") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await runningModel(visualizationNow: { now })
+            model.pollVisualization()
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("display before explicit Hold") { model.visualization.endFrame == 8192 }
+            model.setVisualizationHeld(true)
+            for _ in 0..<20 { model.setVisualizationHeld(true) }
+            now = now.advanced(by: .seconds(1))
+            model.pollVisualization()
+            try require(model.visualizationHeld && backend.visualizationCount == 1 && model.visualization.endFrame == 8192,
+                        "Explicit Hold did not freeze the display")
+            model.setVisualizationHeld(false)
+            try require(!model.visualizationHeld && backend.visualizationCount == 2 && backend.pendingVisualizations == 1,
+                        "Selecting Live waited for another polling tick or did not request analysis")
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 48000)))
+            try await until("explicit Live frame arrives") { model.visualization.endFrame == 48000 }
+            try require(model.snapshot.state == .running && backend.stopCount == 0 && backend.controlRequests.isEmpty,
+                        "Holding and resuming the display changed playback")
         }
 
         try await test("Hold freezes only the display and rejects its outstanding analysis") {
@@ -835,6 +878,8 @@ struct ConsoleStateTests {
             try backend.deliverVisualization(.success(fixtureVisualization()))
             try await until("initial running visual") { model.visualization.available }
             now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            model.setVisualizationHeld(true)
+            try require(model.visualizationHeld, "Fixture did not select Hold before restarting")
             model.stop()
             model.poll()
             try backend.deliverSnapshot(.stopped)

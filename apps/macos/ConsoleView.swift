@@ -266,7 +266,7 @@ struct ConsoleView: View {
             }
             LiveSignalVisualization(snapshot: model.visualization,
                 held: model.visualizationHeld, running: model.snapshot.state == .running,
-                message: model.visualizationMessage, toggleHold: model.toggleVisualizationHold)
+                message: model.visualizationMessage, setHeld: model.setVisualizationHeld)
         }
     }
 

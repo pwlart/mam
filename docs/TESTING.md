@@ -146,9 +146,10 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   Console/Core build identity fixtures cover clean, dirty, tagged and archive
   sources, including builds after a commit without reconfiguring.
 - `bash tools/test_console.sh` separately builds/runs Swift console fixtures
-  without a device: 24 value/schema/preset cases and 35 lifecycle cases. They
+  without a device: 24 value/schema/preset cases and 37 lifecycle cases. They
   cover v1 migration, v2 validation, instrument changes, tracked requests, stale
-  responses and the prepare/choose/save/cancel capture lifecycle.
+  responses, default Live display, idempotent mode selection, immediate resume,
+  and the prepare/choose/save/cancel capture lifecycle.
   `bash tools/build_console.sh` builds the app; its Swift 6
   compiler enforces actor/sendability checks. These do not establish hardware
   behavior, GUI accessibility or compatibility with every supported macOS.

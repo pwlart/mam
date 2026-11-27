@@ -31,6 +31,11 @@ struct LiveVisualizationSnapshot: Codable, Sendable {
     var fftSize: UInt32 = 0
     var resolutionHz: Double = 0
     static let empty = LiveVisualizationSnapshot()
+
+    var audioSeconds: Double { available && sampleRate > 0 ? Double(endFrame) / sampleRate : 0 }
+    var waveformPeak: Float {
+        (waveformLeft + waveformRight).reduce(0) { max($0, abs($1.min), abs($1.max)) }
+    }
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version", available, sampleRate = "sample_rate"
         case endFrame = "end_frame", windowFrames = "window_frames", waveformSeconds = "waveform_seconds"

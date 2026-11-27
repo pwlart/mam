@@ -222,8 +222,14 @@ These are frequency-energy estimates, not LUFS,
 true-peak, calibrated acoustic SPL or an equalizer transfer curve.
 
 Visuals update at up to about **15 Hz**, with only one request outstanding.
-**Hold** freezes the display while audio and controls continue. Release Hold
-to resume fresh readings. Stop keeps the last view; a new Start clears it.
+**Live** is selected by default and on each new Start. The selected mode is
+highlighted explicitly: **Hold** freezes only the display, and selecting **Live**
+resumes fresh readings immediately. Audio and controls continue in either mode.
+The displayed audio position advances as completed frames arrive, including
+silent frames; it freezes with Hold. A silent output message explains a flat
+trace. Press Start and play MIDI notes to produce a visible waveform; for quiet
+output, try 16× visual zoom. Opening the app never starts audio automatically.
+Stop keeps the last view; a new Start clears it and resets the display to Live.
 A visualization error is shown separately and does not fail playback. The
 existing WAV/debug export still freezes its own ten-second window when clicked;
 Hold does not freeze that rolling audio history.

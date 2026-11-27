@@ -12,7 +12,7 @@ struct LiveSignalVisualization: View {
     let held: Bool
     let running: Bool
     let message: String
-    let toggleHold: () -> Void
+    let setHeld: (Bool) -> Void
     @StateObject private var display = WaveformDisplaySettings()
     private var waveformZoom: Double { display.zoom }
 
@@ -22,7 +22,7 @@ struct LiveSignalVisualization: View {
 
     private var state: String {
         if held { return "HELD" }
-        if !snapshot.available { return "WAITING FOR AUDIO" }
+        if !snapshot.available { return running ? "WAITING FOR AUDIO" : "READY" }
         return running ? "LIVE" : "LAST FRAME"
     }
 
@@ -33,14 +33,19 @@ struct LiveSignalVisualization: View {
                 Label("WAVEFORM", systemImage: "waveform")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1)
                 Spacer()
-                Text(state).font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(held ? .orange : .secondary)
-                Button(action: toggleHold) {
-                    Label(held ? "Resume" : "Hold", systemImage: held ? "play.fill" : "pause.fill")
+                Text(state).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(held ? .orange : running ? .green : .secondary)
+                HStack(spacing: 3) {
+                    displayModeButton("Live", systemImage: "waveform", selected: !held, color: .green) {
+                        setHeld(false)
+                    }
+                    .help("Follow current audio automatically. Each new session starts in Live mode.")
+                    displayModeButton("Hold", systemImage: "pause.fill", selected: held, color: .orange) {
+                        setHeld(true)
+                    }
+                    .disabled(!snapshot.available && !held)
+                    .help("Freeze only the display; audio continues playing")
                 }
-                .controlSize(.small)
-                .disabled(!snapshot.available && !held)
-                .help("Freeze the visualization while audio keeps playing")
             }
             waveform.frame(height: 98)
                 .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 4))
@@ -64,6 +69,21 @@ struct LiveSignalVisualization: View {
                 }.help("Visual magnification only; audio and spectrum levels stay unchanged")
             }
             .font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
+            HStack {
+                if snapshot.available {
+                    Text(String(format: "Audio position %.2f s", snapshot.audioSeconds))
+                        .monospacedDigit()
+                        .accessibilityLabel("Displayed audio position")
+                        .accessibilityValue(String(format: "%.2f seconds", snapshot.audioSeconds))
+                    Spacer()
+                    if running && !held && snapshot.waveformPeak == 0 {
+                        Text("Silent output · play a MIDI note")
+                    }
+                } else {
+                    Text(running ? "Waiting for the first audio frame…" : "Live is selected. Press Start, then play a MIDI note.")
+                }
+            }
+            .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
             if waveformClipped {
                 Text("Peaks exceed the display range; reduce waveform zoom to see them.")
                     .font(.system(size: 9, design: .monospaced)).foregroundStyle(.orange)
@@ -86,6 +106,21 @@ struct LiveSignalVisualization: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func displayModeButton(_ title: String, systemImage: String, selected: Bool,
+                                   color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .foregroundStyle(selected ? color : .secondary)
+                .background(selected ? color.opacity(0.16) : .white.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title + " display")
+        .accessibilityValue(selected ? "Selected" : "Not selected")
     }
 
     private var waveform: some View {
