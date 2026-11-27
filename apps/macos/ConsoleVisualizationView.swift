@@ -49,7 +49,7 @@ struct LiveSignalVisualization: View {
             HStack {
                 Text("L").foregroundStyle(blue)
                 Text("R").foregroundStyle(pink)
-                Text(String(format: "%.0f ms · ±%.4g", snapshot.available ? snapshot.waveformSeconds * 1000 : 80, 1 / waveformZoom))
+                Text(String(format: "%.0f ms · ±%.4g", snapshot.available ? snapshot.waveformSeconds * 1000 : 80.0, 1 / waveformZoom))
                 Spacer()
                 Text("Zoom")
                 HStack(spacing: 2) {
