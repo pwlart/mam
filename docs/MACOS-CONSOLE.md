@@ -101,6 +101,14 @@ Changing the instrument resets its sound controls to the native defaults.
 Choose a factory sound or load a saved preset afterward to restore a particular
 sound. Factory sounds preserve your channel and CC assignments.
 
+## Save or load a controller map
+
+While stopped, go to **MIDI → Connections → Controller mapping**. **Save map**
+writes the current channel and three CCs. **Load map** replaces those settings
+together and preserves the sound and device selections. Press Start to use
+the assignments. Loading an existing sound preset also restores the routes it
+contains. See the [map format and example](CONTROLLER-MAPS.md).
+
 ## Read the controller
 
 In **MIDI → Monitor**, move a knob and look under **Recent MIDI input** for

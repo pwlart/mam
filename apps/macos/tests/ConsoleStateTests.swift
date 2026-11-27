@@ -95,6 +95,48 @@ struct ConsoleStateTests {
             try require(request.cutoffHz == 2468 && request.resonance == 0.51 && request.envelopeMod == 0.81 && request.gainDB == -27, "Preset sound values were deferred until after activation")
         }
 
+        try await test("map import preserves the complete sound and devices, and reaches only the next Start") {
+            let (model, backend) = try await readyModel()
+            model.applyFactorySound(.polyPad)
+            let oldSound = model.values, oldLabel = model.soundLabel, devices = model.selection
+            let map = ConsoleControllerMap(channel: 12, cutoffCC: 16, resonanceCC: 17, envelopeCC: 18)
+            model.fileOperation = .loading
+            model.start()
+            model.applyControllerMap(map)
+            try require(backend.startRequests.isEmpty && backend.controlRequests.isEmpty && backend.stopCount == 0, "Import issued an engine command")
+            try require(model.values == oldSound && model.soundLabel == oldLabel && model.instrument == .poly && model.selection == devices, "Map changed sound or device selection")
+            model.fileOperation = .idle
+            model.start()
+            model.applyControllerMap(ConsoleControllerMap())
+            guard let request = backend.startRequests.first else { throw StateTestFailure(message: "No Start after import") }
+            try require(request.channel == 12 && request.cutoffCC == 16 && request.resonanceCC == 17 && request.envelopeCC == 18, "Imported map missing from Start")
+            try require(model.controllerMap == map, "Pending Start allowed map replacement")
+            try backend.acknowledgeStart(true)
+            try await until("running map poll") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running)
+            try await until("running map") { model.snapshot.state == .running }
+            model.applyControllerMap(ConsoleControllerMap())
+            try require(model.controllerMap == map && backend.controlRequests.isEmpty, "Map replaced a running route")
+        }
+        try await test("old preset and explicit map loads preserve last-load ordering and reject partial changes") {
+            let (model, _) = try await readyModel()
+            let legacy = ConsolePreset(schemaVersion: 1, channel: 11, cutoffCC: 21, resonanceCC: 22, envelopeCC: 23,
+                parameters: [.init(id: 0, value: 1200), .init(id: 1, value: 0.2), .init(id: 2, value: 0.6), .init(id: 3, value: -24)])
+            model.applyPreset(legacy, name: "Old sound")
+            let original = model.makePreset()
+            try require(original.schemaVersion == 2 && original.controllerMap == legacy.controllerMap, "v1 settings lost during migration")
+            let custom = ConsoleControllerMap(channel: 2, cutoffCC: 3, resonanceCC: 4, envelopeCC: 5)
+            model.applyControllerMap(custom)
+            let saved = try JSONEncoder().encode(model.makePreset())
+            let reloaded = try JSONDecoder().decode(ConsolePreset.self, from: saved)
+            try require(reloaded.schemaVersion == 2 && reloaded.controllerMap == custom, "v2 save lost the active map")
+            model.applyControllerMap(ConsoleControllerMap(channel: 6, cutoffCC: 64))
+            try require(model.controllerMap == custom && model.soundLabel == "Old sound", "Invalid import partially applied")
+            model.applyPreset(original)
+            try require(model.controllerMap == legacy.controllerMap && model.values[0] == 1200, "Existing v2 did not restore its map and sound")
+            model.applyPreset(reloaded)
+            try require(model.controllerMap == custom && model.values[0] == 1200, "Resaved v2 changed behavior")
+        }
         try await test("instrument selection is stopped-only and Poly reaches Start with all parameters") {
             let (model, backend) = try await readyModel()
             try require(model.instrument == .acid && model.visibleParameters.count == 8, "Initial acid controls changed")
@@ -117,9 +159,10 @@ struct ConsoleStateTests {
         }
         try await test("factory sound keeps the player's channel and controller map") {
             let (model, backend) = try await readyModel()
-            model.channel = 7; model.cutoffCC = 20; model.resonanceCC = 21; model.envelopeCC = 22
+            let map = ConsoleControllerMap(channel: 7, cutoffCC: 20, resonanceCC: 21, envelopeCC: 22)
+            model.controllerMap = map
             model.applyFactorySound(.polyKeys)
-            try require(model.channel == 7 && model.cutoffCC == 20 && model.resonanceCC == 21 && model.envelopeCC == 22, "Sound selection reset controller setup")
+            try require(model.controllerMap == map, "Sound selection reset controller setup")
             try require(model.instrument == .poly && model.values[4] == 2, "Sound did not select Poly waveform")
             try require(backend.startRequests.isEmpty, "Sound selection started playback")
         }
@@ -130,7 +173,7 @@ struct ConsoleStateTests {
             let invalid = ConsolePreset(schemaVersion: 2, instrument: .acid, channel: 4, cutoffCC: 64,
                 resonanceCC: 71, envelopeCC: 1, parameters: model.makePreset().parameters)
             model.applyPreset(invalid)
-            try require(model.instrument == .poly && model.values == before && model.channel == 1, "Rejected preset partially mutated the console")
+            try require(model.instrument == .poly && model.values == before && model.controllerMap.channel == 1, "Rejected preset partially mutated the console")
         }
         try await test("instrument switch rejects a stale snapshot from the previous selection") {
             let (model, backend) = try await readyModel()

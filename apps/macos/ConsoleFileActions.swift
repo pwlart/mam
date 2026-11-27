@@ -24,44 +24,64 @@ enum ConsoleFileActions {
     }
 
     static func savePreset(for model: ConsoleModel) {
-        let panel = NSSavePanel()
-        panel.title = "Save MAM sound preset"
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "\(model.instrument == .acid ? "acid" : "poly").mam-preset.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let preset = model.makePreset()
-        model.presetBusy = true
-        Task {
-            do {
-                try await Task.detached(priority: .utility) {
-                    let encoder = JSONEncoder()
-                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                    try encoder.encode(preset).write(to: url, options: .atomic)
-                }.value
-            } catch { model.report("Preset could not be saved: \(error.localizedDescription)") }
-            model.presetBusy = false
-        }
+        save(for: model, title: "sound preset",
+             filename: "\(model.instrument == .acid ? "acid" : "poly").mam-preset.json") { model.makePreset() }
     }
 
     static func loadPreset(for model: ConsoleModel) {
+        load(ConsolePreset.self, for: model, title: "sound preset") { preset, name in
+            model.applyPreset(preset, name: name)
+        }
+    }
+
+    static func saveMap(for model: ConsoleModel) {
+        guard !model.active, model.controllerMap.validationError == nil else { return }
+        save(for: model, title: "controller map", filename: "controller.mam-map.json") { model.controllerMap }
+    }
+
+    static func loadMap(for model: ConsoleModel) {
+        load(ConsoleControllerMap.self, for: model, title: "controller map") { map, _ in
+            model.applyControllerMap(map)
+        }
+    }
+
+    private static func save<Document: Encodable & Sendable>(for model: ConsoleModel, title: String,
+            filename: String, document: () -> Document) {
+        guard model.fileOperation == .idle else { return }
+        model.fileOperation = .saving
+        let panel = NSSavePanel()
+        panel.title = "Save MAM " + title
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = filename
+        guard panel.runModal() == .OK, let url = panel.url else { model.fileOperation = .idle; return }
+        let snapshot = document()
+        Task {
+            defer { model.fileOperation = .idle }
+            do {
+                try await Task.detached(priority: .utility) {
+                    try ConsoleDocumentFile.write(snapshot, to: url)
+                }.value
+            } catch { model.report("Could not save the " + title + ". " + error.localizedDescription) }
+        }
+    }
+
+    private static func load<Document: Decodable & Sendable>(_ type: Document.Type, for model: ConsoleModel,
+            title: String, apply: @escaping @MainActor (Document, String) -> Void) {
+        guard !model.active, model.fileOperation == .idle else { return }
+        model.fileOperation = .loading
         let panel = NSOpenPanel()
-        panel.title = "Load MAM sound preset"
+        panel.title = "Load MAM " + title
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.presetBusy = true
+        guard panel.runModal() == .OK, let url = panel.url else { model.fileOperation = .idle; return }
         Task {
+            defer { model.fileOperation = .idle }
             do {
-                let preset = try await Task.detached(priority: .utility) {
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { try? file.close() }
-                    let data = try file.read(upToCount: 65_537) ?? Data()
-                    guard data.count <= 65_536 else { throw ConsoleFailure(message: "Preset exceeds 64 KB.") }
-                    return try JSONDecoder().decode(ConsolePreset.self, from: data)
+                let document = try await Task.detached(priority: .utility) {
+                    try ConsoleDocumentFile.read(type, from: url)
                 }.value
-                model.applyPreset(preset, name: url.deletingPathExtension().lastPathComponent)
-            } catch { model.report("Preset could not be loaded: \(error.localizedDescription)") }
-            model.presetBusy = false
+                apply(document, url.deletingPathExtension().lastPathComponent)
+            } catch { model.report("Could not load the " + title + ". " + error.localizedDescription) }
         }
     }
 }

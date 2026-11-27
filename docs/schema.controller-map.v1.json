@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MAM controller map v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "channel", "takeover", "bindings"],
+  "properties": {
+    "format": {"const": "mam.controller-map"},
+    "version": {"const": 1},
+    "channel": {"type": "integer", "minimum": 1, "maximum": 16},
+    "takeover": {"const": "direct"},
+    "bindings": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "$comment": "The console also requires each source CC to occur only once across bindings.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["parameter_id", "cc"],
+        "properties": {
+          "parameter_id": {"enum": [0, 1, 2]},
+          "cc": {"type": "integer", "minimum": 0, "maximum": 119, "not": {"const": 64}}
+        }
+      },
+      "allOf": [
+        {"contains": {"properties": {"parameter_id": {"const": 0}}}},
+        {"contains": {"properties": {"parameter_id": {"const": 1}}}},
+        {"contains": {"properties": {"parameter_id": {"const": 2}}}}
+      ]
+    }
+  }
+}

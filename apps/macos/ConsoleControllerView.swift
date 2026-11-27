@@ -25,7 +25,7 @@ struct ConsoleObservedKeyboard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Text("Keyboard input").font(.headline)
-                Text(readings != nil ? "Ch \(model.channel)" : model.snapshot.state == .running ? "Awaiting readings" : model.snapshot.state.rawValue.capitalized)
+                Text(readings != nil ? "Ch \(model.controllerMap.channel)" : model.snapshot.state == .running ? "Awaiting readings" : model.snapshot.state.rawValue.capitalized)
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button { rangeIndex -= 1 } label: { Image(systemName: "chevron.left") }

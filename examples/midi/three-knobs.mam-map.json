@@ -1,0 +1,11 @@
+{
+  "format": "mam.controller-map",
+  "version": 1,
+  "channel": 1,
+  "takeover": "direct",
+  "bindings": [
+    {"parameter_id": 0, "cc": 16},
+    {"parameter_id": 1, "cc": 17},
+    {"parameter_id": 2, "cc": 18}
+  ]
+}

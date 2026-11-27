@@ -60,20 +60,25 @@ struct ConsoleMappingView: View {
     var body: some View {
         ConsoleCard("Controller mapping") {
             VStack(alignment: .leading, spacing: 12) {
-                Stepper("MIDI channel  \(model.channel)", value: $model.channel, in: 1...16)
+                Stepper("MIDI channel  \(model.controllerMap.channel)", value: $model.controllerMap.channel, in: 1...16)
                 Divider()
-                Stepper("Cutoff  CC \(model.cutoffCC)", value: $model.cutoffCC, in: 0...119)
-                Stepper("Resonance  CC \(model.resonanceCC)", value: $model.resonanceCC, in: 0...119)
-                Stepper("Envelope  CC \(model.envelopeCC)", value: $model.envelopeCC, in: 0...119)
-                if !model.validControlMap {
-                    Text("Choose distinct CC numbers. CC64 is reserved for sustain.").foregroundStyle(.orange).font(.caption)
+                Stepper("Cutoff  CC \(model.controllerMap.cutoffCC)", value: $model.controllerMap.cutoffCC, in: 0...119)
+                Stepper("Resonance  CC \(model.controllerMap.resonanceCC)", value: $model.controllerMap.resonanceCC, in: 0...119)
+                Stepper("Envelope  CC \(model.controllerMap.envelopeCC)", value: $model.controllerMap.envelopeCC, in: 0...119)
+                if let problem = model.controllerMap.validationError {
+                    Text(problem).foregroundStyle(.orange).font(.caption)
                 } else {
                     Text("Sustain CC64 · Pitch ±2 semitones\nMappings apply to the next session.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                HStack {
+                    Button("Load map…") { ConsoleFileActions.loadMap(for: model) }
+                    Button("Save map…") { ConsoleFileActions.saveMap(for: model) }
+                        .disabled(model.controllerMap.validationError != nil)
+                }
             }
             .font(.system(size: 12, design: .monospaced))
-            .disabled(model.active)
+            .disabled(model.active || model.fileOperation != .idle)
         }
     }
 }

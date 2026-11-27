@@ -37,8 +37,8 @@ struct ConsoleSessionView: View {
                 Spacer()
                 Text("MIDI in  \(model.snapshot.renderer.messages)").monospacedDigit()
             }.font(.caption)
-            if !model.validControlMap {
-                Label("Choose distinct controller numbers in MIDI. CC64 is reserved for sustain.", systemImage: "exclamationmark.triangle")
+            if let problem = model.controllerMap.validationError {
+                Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.orange)
             }
             if !model.snapshot.restartAllowed {
@@ -57,6 +57,6 @@ struct ConsoleSessionView: View {
     private var routeSummary: String {
         let input = model.inventory?.input(for: model.selection.midiID)?.displayName ?? "Select MIDI input"
         let output = model.inventory?.output(for: model.selection.audioUID)?.name ?? "Select audio output"
-        return "\(input) · Ch \(model.channel) → \(output)"
+        return "\(input) · Ch \(model.controllerMap.channel) → \(output)"
     }
 }

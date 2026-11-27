@@ -37,6 +37,9 @@ struct ConsoleLayoutReview {
         try snapshot("play-idle", normal)
         navigation.show(.midi)
         try snapshot("midi-narrow", narrow)
+        navigation.midiPage = .connections
+        try snapshot("controller-map-files", normal)
+        navigation.midiPage = .monitor
         model.applyFactorySound(.polyPad)
         model.start()
         try backend.acknowledgeStart(true)
@@ -110,7 +113,7 @@ struct ConsoleLayoutReview {
         navigation.midiPage = .connections
         try snapshot("midi-failed-large-text", normal, textSize: .accessibility2)
         try await checkMountedSession()
-        print("Nine device-free workspace layouts rendered. Mounted session navigation passed.")
+        print("Ten device-free workspace layouts rendered. Mounted session navigation passed.")
     }
 
     @MainActor private static func checkMountedSession() async throws {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Save and load the MIDI channel and three direct CC assignments as a portable
+  controller map. Existing v1 and v2 sound presets restore their original routes.
+
 - Show held and pedal-sustained notes, release-stage voice pitches, observed CC
   banks, pitch bend and the latest sixteen received events in the console.
 - Add Play, Sound and MIDI workspaces with a persistent session bar, signal

@@ -353,18 +353,18 @@ struct ConsolePreferences {
 // 1 migrates explicitly to Acid with the engine's current defaults for new fields.
 // Version 2 carries an instrument and all parameters, including default-only
 // inactive parameters. Unknown JSON fields fail instead of silently losing data.
-private struct AnyPresetKey: CodingKey {
+private struct AnyDocumentKey: CodingKey {
     let stringValue: String
     var intValue: Int? { nil }
     init?(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
 }
 
-private func rejectUnknownPresetKeys(_ decoder: Decoder, allowed: Set<String>) throws {
-    let box = try decoder.container(keyedBy: AnyPresetKey.self)
+func rejectUnknownDocumentKeys(_ decoder: Decoder, allowed: Set<String>) throws {
+    let box = try decoder.container(keyedBy: AnyDocumentKey.self)
     if let unknown = box.allKeys.first(where: { !allowed.contains($0.stringValue) }) {
         throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
-            debugDescription: "Unknown preset field: " + unknown.stringValue))
+            debugDescription: "Unknown field: " + unknown.stringValue))
     }
 }
 
@@ -375,7 +375,7 @@ struct ConsolePreset: Codable, Sendable {
         enum CodingKeys: String, CodingKey { case id, value }
         init(id: Int, value: Float) { self.id = id; self.value = value }
         init(from decoder: Decoder) throws {
-            try rejectUnknownPresetKeys(decoder, allowed: ["id", "value"])
+            try rejectUnknownDocumentKeys(decoder, allowed: ["id", "value"])
             let box = try decoder.container(keyedBy: CodingKeys.self)
             id = try box.decode(Int.self, forKey: .id)
             value = try box.decode(Float.self, forKey: .value)
@@ -403,7 +403,7 @@ struct ConsolePreset: Codable, Sendable {
         schemaVersion = try box.decode(Int.self, forKey: .schemaVersion)
         var allowed: Set<String> = ["schema_version", "channel", "cutoff_cc", "resonance_cc", "envelope_cc", "parameters"]
         if schemaVersion == 2 { allowed.insert("instrument") }
-        try rejectUnknownPresetKeys(decoder, allowed: allowed)
+        try rejectUnknownDocumentKeys(decoder, allowed: allowed)
         if schemaVersion == 2 { instrument = try box.decode(ConsoleInstrument.self, forKey: .instrument) }
         else { instrument = nil }
         channel = try box.decode(Int.self, forKey: .channel)
@@ -412,11 +412,13 @@ struct ConsolePreset: Codable, Sendable {
         envelopeCC = try box.decode(Int.self, forKey: .envelopeCC)
         parameters = try box.decode([Value].self, forKey: .parameters)
     }
+    var controllerMap: ConsoleControllerMap {
+        ConsoleControllerMap(channel: channel, cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC)
+    }
+
     func migrated(for definitions: [ParameterDescriptor]) -> ConsolePreset? {
         guard definitions.count == 12, Set(definitions.map(\.id)) == Set(0..<12), definitions.allSatisfy(\.valid),
-              (1...16).contains(channel) else { return nil }
-        let controllers = [cutoffCC, resonanceCC, envelopeCC]
-        guard controllers.allSatisfy({ (0..<120).contains($0) && $0 != 64 }), Set(controllers).count == 3 else { return nil }
+              controllerMap.validationError == nil else { return nil }
         let selected: ConsoleInstrument
         let expectedIDs: Set<Int>
         if schemaVersion == 1 && instrument == nil { selected = .acid; expectedIDs = Set(0...3) }

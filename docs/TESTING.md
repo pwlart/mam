@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 365 native CTest cases: 331 doctest units and 34
+The current development suite has 369 native CTest cases: 335 doctest units and 34
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The console launcher fixture uses fake commands from a path containing spaces;
 it verifies explicit opening, preserved existing bundles and failure propagation
@@ -274,8 +274,8 @@ ctest --preset default --output-junit "$PWD/build/default/ctest.xml"
 
 On macOS, run `bash tools/review_console_layout.sh build/layout-review-001`
 from a configured checkout. Supply a fresh output directory. The AppKit fixture
-mounts the SwiftUI views offscreen with a generated backend and writes nine
-PNGs, including both controller bank layouts. It covers idle, running, Hold and failure states at 740, 980 and 1280
+mounts the SwiftUI views offscreen with a generated backend and writes ten
+PNGs, including both controller bank layouts and the controller-map file actions. It covers idle, running, Hold and failure states at 740, 980 and 1280
 points wide, including an accessibility text-size environment. A separately
 mounted session switches tabs and opens Inspector while polling, holding a
 frame and retaining a capture. Physical keyboard and VoiceOver review is a

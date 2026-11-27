@@ -63,10 +63,10 @@ struct ConsoleInstrumentView: View {
                 if !performance {
                     Divider()
                     HStack {
-                        Button("Load preset…", action: { ConsoleFileActions.loadPreset(for: model) }).disabled(model.active || model.parameters.isEmpty || model.presetBusy)
-                        Button("Save preset…", action: { ConsoleFileActions.savePreset(for: model) }).disabled(model.parameters.isEmpty || !model.validControlMap || model.presetBusy || model.pendingStart || model.terminating)
+                        Button("Load preset…", action: { ConsoleFileActions.loadPreset(for: model) }).disabled(model.active || model.parameters.isEmpty || model.fileOperation != .idle)
+                        Button("Save preset…", action: { ConsoleFileActions.savePreset(for: model) }).disabled(model.parameters.isEmpty || model.controllerMap.validationError != nil || model.fileOperation != .idle || model.pendingStart || model.terminating)
                         Spacer()
-                        if model.presetBusy { ProgressView().controlSize(.small) }
+                        if model.fileOperation != .idle { ProgressView().controlSize(.small) }
                     }
                 }
             }

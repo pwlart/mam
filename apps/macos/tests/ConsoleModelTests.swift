@@ -80,6 +80,59 @@ struct ConsoleModelTests {
                        "Optional telemetry interfered with base status")
         }
 
+        try test("the portable example loads from disk and round trips without sound or device fields") {
+            let example = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("../../../examples/midi/three-knobs.mam-map.json")
+            let map = try ConsoleDocumentFile.read(ConsoleControllerMap.self, from: example)
+            try expect(map == ConsoleControllerMap(channel: 1, cutoffCC: 16, resonanceCC: 17, envelopeCC: 18), "Example routes changed")
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ConsoleDocumentFile.write(map, to: file)
+            let saved = try ConsoleDocumentFile.read(ConsoleControllerMap.self, from: file)
+            let bytes = try Data(contentsOf: file)
+            let fields = try JSONSerialization.jsonObject(with: bytes) as! [String: Any]
+            try expect(saved == map && Set(fields.keys) == ["format", "version", "channel", "takeover", "bindings"], "Map export lost routes or added local fields")
+            try expect((fields["bindings"] as? [[String: Int]]) == [["parameter_id": 0, "cc": 16], ["parameter_id": 1, "cc": 17], ["parameter_id": 2, "cc": 18]], "Noncanonical wire routes")
+            try expect((try? JSONDecoder().decode(ConsolePreset.self, from: bytes)) == nil, "Map accepted as a sound preset")
+            let invalid = ConsoleControllerMap(channel: 1, cutoffCC: 64)
+            try expect((try? ConsoleDocumentFile.write(invalid, to: file)) == nil, "Invalid map replaced the existing file")
+            let preserved = try Data(contentsOf: file)
+            try expect(preserved == bytes, "Failed export damaged the previous map")
+            var oversized = bytes
+            oversized.append(Data(repeating: 32, count: 65_537 - bytes.count))
+            try oversized.write(to: file)
+            try expect((try? ConsoleDocumentFile.read(ConsoleControllerMap.self, from: file)) == nil, "Oversized valid JSON accepted")
+        }
+        try test("map decoder accepts permuted IDs and rejects conflicting or unsupported routes") {
+            let valid = ConsoleControllerMap(channel: 16, cutoffCC: 0, resonanceCC: 119, envelopeCC: 63)
+            let data = try JSONEncoder().encode(valid)
+            var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let routes = object["bindings"] as! [[String: Int]]
+            func decode(_ changes: [String: Any]) throws -> ConsoleControllerMap? {
+                let changed = object.merging(changes) { _, new in new }
+                let bytes = try JSONSerialization.data(withJSONObject: changed)
+                return try? JSONDecoder().decode(ConsoleControllerMap.self, from: bytes)
+            }
+            object["bindings"] = Array(routes.reversed())
+            let reordered = try decode([:])
+            try expect(reordered == valid, "IDs interpreted by position")
+            let invalid: [[String: Any]] = [
+                ["format": "mam.sound"], ["version": 2], ["takeover": "pickup"], ["channel": 0], ["channel": 17],
+                ["device_uid": "private"], ["bindings": Array(routes.dropLast())], ["bindings": routes + [routes[0]]],
+                ["bindings": [routes[0], routes[0], routes[2]]], ["bindings": [routes[0], ["parameter_id": 1, "cc": 0], routes[2]]],
+                ["bindings": [routes[0], ["parameter_id": 1, "cc": 64], routes[2]]],
+                ["bindings": [routes[0], ["parameter_id": 3, "cc": 8], routes[2]]],
+                ["bindings": [routes[0], ["parameter_id": 1, "cc": 4, "scale": 1], routes[2]]]
+            ]
+            for mutation in invalid {
+                let result = try decode(mutation)
+                try expect(result == nil, "Accepted invalid map: " + String(describing: mutation))
+            }
+            for cc in [-1, 64] + Array(120...128) {
+                let invalidMap = ConsoleControllerMap(cutoffCC: cc)
+                try expect((try? JSONEncoder().encode(invalidMap)) == nil, "Invalid edited map was exportable")
+            }
+        }
         try test("initial selection uses current default audio and sole MIDI input") {
             let devices = try inventory()
             var selected = DeviceSelection()

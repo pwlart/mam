@@ -176,6 +176,8 @@ positions stay unknown until observed. Observation must not consume the live
 inbox a second time. A small bounded event monitor reports its own dropped
 display events without losing musical events or blocking audio.
 
+The [version 1 controller map](../CONTROLLER-MAPS.md) implements portable direct assignments and the legacy sound-preset adapter.
+
 **Map next.** MIDI Learn is explicit: select a target, arm, move one control,
 review conflicts and commit/cancel. Include timeout and an undo path. Default
 continuous knobs to pickup/soft takeover when preset or GUI values differ;

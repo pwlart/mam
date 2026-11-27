@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
 
+enum ConsoleFileOperation { case idle, loading, saving }
+
 @MainActor
 final class ConsoleModel: ObservableObject {
     @Published private(set) var inventory: ConsoleInventory?
@@ -28,11 +30,8 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var visualization = LiveVisualizationSnapshot.empty
     @Published private(set) var visualizationMessage = ""
     @Published private(set) var visualizationHeld = false
-    @Published var presetBusy = false
-    @Published var channel = 1
-    @Published var cutoffCC = 74
-    @Published var resonanceCC = 71
-    @Published var envelopeCC = 1
+    @Published var fileOperation = ConsoleFileOperation.idle
+    @Published var controllerMap = ConsoleControllerMap()
     private let backend: any ConsoleBackend
     private let preferences: ConsolePreferences
     private let visualizationNow: () -> ContinuousClock.Instant
@@ -72,18 +71,14 @@ final class ConsoleModel: ObservableObject {
 
     var active: Bool { snapshot.state.active || pendingStart || terminating }
     var canStart: Bool {
-        !active && !refreshing && snapshot.restartAllowed && (1...16).contains(channel) &&
-        makePreset().valid(for: parameters) && validControlMap &&
+        !active && !refreshing && fileOperation != .loading && snapshot.restartAllowed &&
+        makePreset().valid(for: parameters) &&
         inventory.map { selection.canStart(in: $0) } == true
     }
     var selectedInstrument: InstrumentDescriptor? { instruments.first { $0.id == instrument } }
     var canExportCapture: Bool { snapshot.capture.available && !captureBusy && !terminating }
     var visibleParameters: [ParameterDescriptor] { parameters.filter { $0.supports(instrument) } }
     var canEditSound: Bool { !pendingStart && !terminating && !stopRequested && snapshot.state != .preparing && snapshot.state != .stopping }
-    var validControlMap: Bool {
-        let controls = [cutoffCC, resonanceCC, envelopeCC]
-        return controls.allSatisfy { (0..<120).contains($0) && $0 != 64 } && Set(controls).count == 3
-    }
     var displayedError: String {
         let messages = [snapshot.error, message, inventoryMessage].filter { !$0.isEmpty }
         return messages.joined(separator: "\n")
@@ -190,8 +185,8 @@ final class ConsoleModel: ObservableObject {
         editingParameters.removeAll()
         clearControlIntent()
         preferences.save(selection)
-        let request = SessionRequest(outputID: output.id, outputUID: output.uid, sourceID: input.uniqueID, channel: UInt8(channel),
-            cutoffCC: UInt8(cutoffCC), resonanceCC: UInt8(resonanceCC), envelopeCC: UInt8(envelopeCC),
+        let request = SessionRequest(outputID: output.id, outputUID: output.uid, sourceID: input.uniqueID, channel: UInt8(controllerMap.channel),
+            cutoffCC: UInt8(controllerMap.cutoffCC), resonanceCC: UInt8(controllerMap.resonanceCC), envelopeCC: UInt8(controllerMap.envelopeCC),
             instrument: instrument, parameters: parameters.map { values[$0.id] ?? $0.defaultValue })
         backend.start(request) { [weak self] accepted in
             Task { @MainActor in
@@ -401,9 +396,16 @@ final class ConsoleModel: ObservableObject {
         backend.shutdown { Task { @MainActor in completion() } }
     }
 
+    func applyControllerMap(_ map: ConsoleControllerMap) {
+        guard !active else { message = "Stop playback before loading a controller map."; return }
+        if let reason = map.validationError { message = reason; return }
+        controllerMap = map
+        message = ""
+    }
+
     func makePreset() -> ConsolePreset {
-        ConsolePreset(schemaVersion: 2, instrument: instrument, channel: channel, cutoffCC: cutoffCC,
-            resonanceCC: resonanceCC, envelopeCC: envelopeCC,
+        ConsolePreset(schemaVersion: 2, instrument: instrument, channel: controllerMap.channel, cutoffCC: controllerMap.cutoffCC,
+            resonanceCC: controllerMap.resonanceCC, envelopeCC: controllerMap.envelopeCC,
             parameters: values.map { ConsolePreset.Value(id: $0.key, value: $0.value) }.sorted { $0.id < $1.id })
     }
 
@@ -418,10 +420,7 @@ final class ConsoleModel: ObservableObject {
         clearControlIntent()
         editingParameters.removeAll()
         instrument = selected
-        channel = migrated.channel
-        cutoffCC = migrated.cutoffCC
-        resonanceCC = migrated.resonanceCC
-        envelopeCC = migrated.envelopeCC
+        controllerMap = migrated.controllerMap
         values = Dictionary(uniqueKeysWithValues: migrated.parameters.map { ($0.id, $0.value) })
         loadedSoundValues = values
         soundName = name
@@ -431,8 +430,8 @@ final class ConsoleModel: ObservableObject {
     func applyFactorySound(_ sound: FactorySound) {
         guard let preset = sound.preset(using: parameters) else { message = "This sound is not supported by the engine definitions."; return }
         // A sound choice preserves the player's controller/channel assignments.
-        applyPreset(ConsolePreset(schemaVersion: 2, instrument: preset.instrument, channel: channel,
-            cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC, parameters: preset.parameters), name: sound.rawValue)
+        applyPreset(ConsolePreset(schemaVersion: 2, instrument: preset.instrument, channel: controllerMap.channel,
+            cutoffCC: controllerMap.cutoffCC, resonanceCC: controllerMap.resonanceCC, envelopeCC: controllerMap.envelopeCC, parameters: preset.parameters), name: sound.rawValue)
     }
 
     func prepareCapture(completion: @escaping @MainActor @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {
