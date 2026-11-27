@@ -232,10 +232,10 @@ struct ConsoleModelTests {
         try test("console and core build identities retain their own revision and dirty state") {
             let data = Data(#"{"version":"0.1.0","git_revision":"abcdef1234567890","git_dirty":true,"git_tag":"preview","component":"core","build_type":"Debug"}"#.utf8)
             let core = try JSONDecoder().decode(BuildIdentity.self, from: data)
-            try expect(core.label.contains("abcdef123456") && core.label.contains("modified") && core.label.contains("preview"), "Build identity lost revision, tag or dirty state")
+            try expect(core.label == "0.1.0 · Debug · abcdef123456 · preview · modified", "Build identity lost its compiled configuration, revision, tag or dirty state")
             let roundTrip = try JSONDecoder().decode(BuildIdentity.self, from: JSONEncoder().encode(core))
-            try expect(roundTrip.gitRevision == core.gitRevision && roundTrip.component == "core", "Export changed compiled identity")
-            try expect(BuildIdentity().label.contains("unknown") && BuildIdentity().label.contains("unverified"), "Missing build data claimed a clean checkout")
+            try expect(roundTrip.gitRevision == core.gitRevision && roundTrip.component == "core" && roundTrip.buildType == "Debug", "Export changed compiled identity")
+            try expect(BuildIdentity().label.contains("Unknown build") && BuildIdentity().label.contains("unverified"), "Missing build data claimed a known configuration or clean checkout")
         }
         try test("capture status and command receipts decode without implying recording input") {
             let json = #"{"state":"stopped","restart_allowed":true,"audio_started":true,"capture":{"frames":44100,"total_frames":88200,"sample_rate":44100,"dropped_frames":0,"faulted":false},"renderer":{"parameter_revisions":[9],"gui_parameter_values":[null]}}"#

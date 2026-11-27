@@ -30,6 +30,9 @@ MAM is standalone: do not assume access to its author's private music workspace.
   credentials, local machine paths or build trees in Git. Record provenance.
 - `mam --build-info` describes the executable's last build. Keep source/binary
   hashes for production; a dirty revision label is not a clean source snapshot.
+- Console and Core labels show their own compiled build type alongside version,
+  commit and optional tag. Preserve Debug/Release/RelWithDebInfo distinctions;
+  missing metadata must not silently claim a Release build.
 - Check docs and commands when updating contracts. Run
   `python3 tools/check_repository.py` and `bash tools/check_secrets.sh` before
   release. Report unrun checks; never suppress failures to make CI green.

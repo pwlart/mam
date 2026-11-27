@@ -14,9 +14,11 @@ struct BuildIdentity: Codable, Sendable {
         case buildType = "build_type", compilerID = "compiler_id", compilerVersion = "compiler_version"
     }
     var label: String {
+        let configuration = buildType?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = configuration.flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown build"
         let tag = gitTag.flatMap { $0.isEmpty ? nil : $0 }.map { " · " + $0 } ?? ""
         let state = gitDirty == true ? " · modified" : gitDirty == nil ? " · unverified" : ""
-        return "\(version) · \(gitRevision.prefix(12))\(tag)\(state)"
+        return "\(version) · \(build) · \(gitRevision.prefix(12))\(tag)\(state)"
     }
     static func consoleBundle() -> BuildIdentity {
         guard let url = Bundle.main.url(forResource: "ConsoleBuildInfo", withExtension: "json"),

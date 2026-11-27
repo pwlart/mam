@@ -37,6 +37,12 @@ Release; LTO is reported by the native core only. No sanitizer is enabled.
 The existing default build remains optimized Swift with a RelWithDebInfo core.
 An explicit `--output-dir` overrides either mode's default app destination.
 These bundles are signed locally for testing, not notarized distribution builds.
+
+The header shows **version · build type · commit · tag** separately for Console
+and Core (the tag appears only when present). Each row uses its component's
+compiled metadata: an ordinary build can show Console **Release** and Core
+**RelWithDebInfo**, while `--release` shows **Release** for both. Missing build
+metadata is labelled **Unknown build**; modified/unverified markers remain visible.
 Quit an existing copy before rebuilding it; do not replace the app during a
 playing session.
 To build beside an existing app, use
