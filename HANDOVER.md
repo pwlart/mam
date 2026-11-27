@@ -2,7 +2,8 @@
 
 27 November 2026 · Community preview **0.1.0**
 
-The workspace candidate is on `feat/console-workspaces`. **Play** opens with
+The workspace review binary is Release **b8e69ace130b** on
+`feat/console-workspaces`. **Play** opens with
 the performance controls. **Sound** holds the full editor and preset files.
 **MIDI** holds connections and the three existing CC assignments. The Inspector
 shows requested and consumed control values, counters and full build identities.

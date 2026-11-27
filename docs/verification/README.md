@@ -49,10 +49,20 @@ passed 28 value and 37 lifecycle cases. An optimized Release console built
 and passed strict local signature verification. The native pulse example
 rendered 540,225 stereo Float32 frames at 44.1 kHz.
 
-The workspace review recipe is in [Testing](../TESTING.md). The new model
-regression checks the loaded sound name, parameter edits, reverting, imports
-and instrument defaults. The layout fixture exercises navigation in a running
-simulated session. Physical workflow acceptance remains open.
+A second fresh standalone checkout built clean **b8e69ace130b** on arm64 with
+Apple Swift 6.4.2, Apple Clang 21.0.0, CMake 4.3.3 and Ninja 1.13.2.
+Both compiled components identified as Release. The default suite passed
+365 CTest entries, the Swift suite passed 28 value and 38 lifecycle cases,
+and all nine repository-check fixtures passed. The native pulse matched the
+extraction build across all 540,225 stereo frames.
+
+Seven AppKit fixture images cover idle, running, held and failed states,
+including reduced width, a docked Inspector and an accessibility text-size
+environment. A mounted session continued polling across all three workspaces
+while retaining Hold and capture availability. The fixture observed one start,
+zero stops and zero parameter commands. Reproduce with the commands in
+[Testing](../TESTING.md). Physical keyboard, focus and VoiceOver review remain
+open. The candidate has received software verification only.
 
 ## Recording a new result
 
