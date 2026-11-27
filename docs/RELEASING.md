@@ -4,6 +4,8 @@ The community line starts at 0.1.0. Earlier private development is retained
 separately by the author. Do not reintroduce its build trees, media, machine
 paths or old Git history into this repository.
 
+Local console selection and rollback are documented in the [launcher guide](LAUNCHERS.md).
+
 ## Prepare locally
 
 1. Update the version in CMake and Python package metadata together when needed;

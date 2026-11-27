@@ -4,6 +4,49 @@ These launchers belong to MAM and work from any checkout location, including a
 path with spaces. They resolve their own repository; the current shell directory
 does not need to be MAM. No parent music project or global installation is used.
 
+## Open the selected release
+
+Quit any running console and double-click [MAM_LATEST.command](../MAM_LATEST.command).
+The working release is selected by the `latest` name in the
+[release catalog](../launch/releases.json). Every name pins a full Git revision
+and a local build directory. Opening checks the executable, the signed bundle
+and its Console build identity. It opens the app idle. A missing or mismatched
+selection produces a diagnostic.
+
+From the repository root, these commands prepare, locate and open the same selection:
+
+```sh
+bash launch/console.sh prepare latest
+bash launch/console.sh path latest
+bash launch/console.sh open latest
+```
+
+Prepare is for a source checkout containing the recorded Git object and the
+[macOS build tools](GETTING-STARTED.md). It builds offline in a temporary local
+clone at that revision, using its own build script, then places the verified app
+in its registered directory. An existing verified selection is reused. A
+conflicting or incomplete directory is reported and preserved. The build
+operation never opens the app.
+
+| Name | Console |
+| --- | --- |
+| `controller-maps` | Portable MIDI maps, confirmed working on 27 November 2026 |
+| `controller-monitor` | Read-only keyboard and CC monitor |
+| `workspaces` | Play, Sound and MIDI workspaces |
+| `build-label` | Console and Core build-type display |
+| `live-display` | Earlier ordinary console, built with its original recipe |
+
+Use any name above in place of `latest`. The older ordinary console's original
+Swift build metadata says Release. Its original build recipe predates the
+dedicated native Release build. Individual Console and Core identities are
+available inside each app.
+
+To promote a tested build, register its source revision, destination directory
+and original build recipe under a new name, verify `path NAME` and the app’s
+two build identities, then update only the catalog’s `latest` selection.
+New development builds and source-only commits do not change the selection.
+The [structure plan](plans/REPOSITORY-STRUCTURE.md) records the rollback.
+
 ## Build and open are separate
 
 From the repository root, build a new candidate without opening it:
@@ -40,7 +83,10 @@ fresh-directory check. Build one console at a time because candidate bundles
 use shared native build directories. Failed candidate directories are retained
 for diagnosis rather than silently reused or removed.
 
-## Finder commands
+## Additional Finder commands
+
+These commands live in `launch/`. Their original root filenames forward arguments
+and return the same exit status.
 
 | File | Action |
 | --- | --- |
@@ -55,9 +101,8 @@ The two console commands accept one optional app path when invoked from Terminal
 bash MAM_RELEASE.command "$PWD/build/console-review-001/MAM Console.app"
 ```
 
-There is no implicit latest-build selection. A consuming project's convenience
-wrapper can pass its deliberately selected app path without changing MAM's
-defaults. A successful build does not change an existing wrapper's selection.
+The legacy commands keep their original default paths. Consumers can delegate
+to a named selection or pass an explicit app path. A successful build does not change an existing wrapper's selection.
 Hardware/play wrappers retain their helper exit codes and wait for Return only
 when attached to a terminal. A failed console open likewise remains visible in
 an interactive terminal. They never install dependencies automatically.

@@ -12,6 +12,16 @@ in a separate process.
 The offline tools are the best starting point. The live engine is experimental;
 its timing, allocation and concurrency limitations are documented.
 
+## Open the latest console
+
+Quit any running console and double-click [MAM_LATEST.command](MAM_LATEST.command).
+On a fresh clone, first run `bash launch/console.sh prepare latest` from the
+repository root. This builds the selected revision locally. The
+[launcher guide](docs/LAUNCHERS.md) lists historical selections and build options.
+
+[Architecture](docs/architecture/README.md) · [Plans](docs/plans/README.md) ·
+[Current handover](docs/HANDOVER.md) · [All documentation](docs/README.md)
+
 ## Build and hear the first example
 
 Requirements: macOS, Xcode Command Line Tools, CMake 3.21+, Ninja, and a C++20
@@ -85,7 +95,7 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
   a labelled amplitude range, visual gain and the unscaled signal peak.
   The spectrum is an EQ-style frequency visualization, not an audio equalizer.
 
-Musical development now leads the [roadmap](docs/ROADMAP.md): playable
+Musical development now leads the [roadmap](docs/plans/ROADMAP.md): playable
 instruments, then modulation/effects, chip/percussion, grooves and production
 tools. Existing graph effects and sequencers are not yet exposed in the live
 console. The CLI's `live midi` command continues to select the acid voice.
@@ -98,7 +108,7 @@ unavailable; the optional Python preflight is separate.
 
 | Goal | Start here |
 | --- | --- |
-| Continue development or review the next UI/MIDI work | [Current pickup](HANDOVER.md) and [standalone console/MIDI plan](docs/plans/STANDALONE-CONSOLE-MIDI.md) |
+| Continue development or review the next UI/MIDI work | [Current pickup](docs/HANDOVER.md) and [standalone console/MIDI plan](docs/plans/STANDALONE-CONSOLE-MIDI.md) |
 | Build/open a local app or run hardware helpers | [Portable launchers](docs/LAUNCHERS.md) |
 | Understand decisions and their evidence | [Engineering decisions](docs/decisions/README.md) and [verification](docs/verification/README.md) |
 | Build, configure and render | [Getting started](docs/GETTING-STARTED.md) |
@@ -106,11 +116,11 @@ unavailable; the optional Python preflight is separate.
 | Make a sample-free study | [DigitalMania recipes](examples/digitalmania/README.md) |
 | Use Python tools | [Companion guide](python/README.md) |
 | Arrange PCM precisely | [Native stem contract](docs/NATIVE-STEMS.md) |
-| Understand ownership | [Execution contract](docs/ENGINE-CONTRACT.md) |
-| Understand offline cancellation and failure | [Worker lifecycle](docs/OFFLINE-WORKERS.md) |
-| Reproduce native noise and understand seed changes | [Randomness](docs/RANDOMNESS.md) |
+| Understand ownership | [Execution contract](docs/architecture/ENGINE-CONTRACT.md) |
+| Understand offline cancellation and failure | [Worker lifecycle](docs/architecture/OFFLINE-WORKERS.md) |
+| Reproduce native noise and understand seed changes | [Randomness](docs/architecture/RANDOMNESS.md) |
 | Run or add tests | [Testing](docs/TESTING.md) |
-| Find a contribution | [Contributing](CONTRIBUTING.md) and [roadmap](docs/ROADMAP.md) |
+| Find a contribution | [Contributing](CONTRIBUTING.md) and [roadmap](docs/plans/ROADMAP.md) |
 | Browse the references | [Documentation index](docs/README.md) |
 
 ## Community and license

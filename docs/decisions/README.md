@@ -2,8 +2,8 @@
 
 These records preserve rationale that affects compatibility or ownership.
 They are not a second API reference or a chronological task log. Current work
-starts in [HANDOVER](../../HANDOVER.md); priorities live in the
-[roadmap](../ROADMAP.md), and results in the [verification index](../verification/README.md).
+starts in [HANDOVER](../HANDOVER.md); priorities live in the
+[roadmap](../plans/ROADMAP.md), and results in the [verification index](../verification/README.md).
 
 | Record | Status | Scope |
 | --- | --- | --- |

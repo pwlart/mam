@@ -6,7 +6,9 @@ The maintainer confirmed that the current console works and requested a plan
 for repository independence, more useful screen space and an Xboard-inspired
 interface for receiving and generating MIDI. This document records the implementation sequence at that baseline. The workspace
 layout and read-only controller display now have local review candidates.
-[Current status](../../HANDOVER.md) covers verification and pending hardware review.
+[Current status](../HANDOVER.md) covers verification and pending hardware review.
+
+For current locations, use the [repository structure](REPOSITORY-STRUCTURE.md) and [plans index](README.md). Below is the staged plan at its original baseline.
 
 ## Direction and ownership
 
@@ -38,7 +40,7 @@ verification index. Import the missing knowledge, not duplicate policy trees.
 First add only `docs/plans/`, `docs/decisions/` and `docs/verification/` as needed.
 Keep existing guide paths during this pass. Root `README.md` is the entrance,
 `AGENTS.md` the durable agent policy, `HANDOVER.md` the short current pickup,
-`CHANGELOG.md` user-facing changes and `docs/ROADMAP.md` the prioritized backlog.
+`CHANGELOG.md` user-facing changes and `docs/plans/ROADMAP.md` the prioritized backlog.
 Neither handover nor roadmap should become a second chronological audit log.
 
 The table names parent sources for migration traceability only; they are not
@@ -78,7 +80,7 @@ paths only with consumers and tests. Do not create empty folder hierarchies now.
 
 Keep `src/`, `apps/macos/`, `python/`, `tests/`, `examples/`, `tools/`, `cmake/`
 and `vendor/`. Their existing target boundaries are more valuable than a large
-rename. Continue the [C++ boundary policy](../CPP-BOUNDARIES.md): compiled
+rename. Continue the [C++ boundary policy](../architecture/CPP-BOUNDARIES.md): compiled
 ordinary implementations, header-visible templates and small primitives,
 mechanical moves separate from timing or sound changes.
 
@@ -274,8 +276,8 @@ new external services and destructive migrations retain their own authorization.
 
 ## References and related contracts
 
-- [Current pickup](../../HANDOVER.md), [roadmap](../ROADMAP.md),
-  [console architecture](../CONSOLE-ARCHITECTURE.md), [testing](../TESTING.md).
+- [Current pickup](../HANDOVER.md), [roadmap](ROADMAP.md),
+  [console architecture](../architecture/CONSOLE-ARCHITECTURE.md), [testing](../TESTING.md).
 - [Creative/E-MU Xboard owner's manual](https://files.creative.com/manualdn/Manuals/TSD/11693/0x3ABF2A01/XBoard_En.pdf),
   especially pages 7 and 17–20; inspected 27 November 2026. Hardware reference,
   not evidence of the user's programmed knob map or MAM feature support.

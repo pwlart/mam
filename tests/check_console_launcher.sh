@@ -7,6 +7,8 @@ work="$(cd -- "$work" && pwd)"
 trap 'rm -rf -- "$work"' EXIT
 repo="$work/checkout with spaces"
 mkdir -p "$repo/tools" "$work/bin" "$work/caller"
+cp -R "$source_root/launch" "$repo/launch"
+cp "$source_root/MAM_LATEST.command" "$repo/"
 cp "$source_root/tools/console.sh" "$repo/tools/console.sh"
 for name in MAM_CONSOLE MAM_RELEASE MAM_HARDWARE MAM_PLAY; do
   cp "$source_root/$name.command" "$repo/$name.command"
@@ -137,3 +139,49 @@ expect_exit 2 bash "$repo/MAM_RELEASE.command" a b < /dev/null
 expect_exit 2 bash "$repo/MAM_HARDWARE.command" unexpected < /dev/null
 expect_calls 11
 printf 'Console launchers: generated spaced-checkout build/open/wrapper fixtures passed.\n'
+
+# A released bundle is chosen by its recorded identity even if other apps exist.
+if [[ $(uname -s) == Darwin ]]; then
+  selector="$repo/launch/console.sh"
+  expect_exit 2 bash "$selector" open '../other'
+  expect_exit 1 bash "$repo/MAM_LATEST.command" < /dev/null
+  grep -q 'prepare' "$work/result" || fail 'missing pinned prepare guidance'
+  registry="$repo/launch/releases.json"
+  name=$(/usr/bin/plutil -extract latest raw -o - "$registry")
+  dir=$(/usr/bin/plutil -extract "releases.$name.directory" raw -o - "$registry")
+  rev=$(/usr/bin/plutil -extract "releases.$name.revision" raw -o - "$registry")
+  app="$repo/build/$dir/MAM Console.app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp /usr/bin/true "$app/Contents/MacOS/MAMConsole"
+  cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>MAMConsole</string>
+<key>CFBundleIdentifier</key><string>test.mam.selection</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+  write_info() {
+    printf '{"component":"console","build_type":"%s","git_dirty":%s,"git_revision":"%s"}\n' "$1" "$2" "$3" >"$app/Contents/Resources/ConsoleBuildInfo.json"
+    /usr/bin/codesign --force --sign - "$app" 2>/dev/null
+  }
+  calls=$(wc -l <"$MAM_LAUNCH_TEST_LOG" | tr -d ' ')
+  write_info Release false wrong
+  expect_exit 1 bash "$selector" prepare latest
+  expect_exit 1 bash "$repo/MAM_LATEST.command" < /dev/null
+  write_info Debug false "$rev"
+  expect_exit 1 bash "$selector" open "$name"
+  write_info Release true "$rev"
+  expect_exit 1 bash "$selector" open "$name"
+  write_info Release false "$rev"
+  expect_exit 0 bash "$selector" prepare latest
+  [[ $(bash "$selector" path) == "$app" ]] || fail 'incorrect stable path'
+  expect_calls "$calls"
+  expect_exit 0 bash "$repo/MAM_LATEST.command" < /dev/null
+  [[ $(cat "$MAM_LAUNCH_TEST_LOG.open") == "$app" ]] || fail 'incorrect pinned open'
+  expect_exit 31 env MAM_LAUNCH_TEST_OPEN_FAIL=31 bash "$repo/MAM_LATEST.command" < /dev/null
+  printf 'tamper\n' >>"$app/Contents/MacOS/MAMConsole"
+  if bash "$selector" open latest >"$work/result" 2>&1; then fail 'damaged signature accepted'; fi
+  expect_calls "$((calls + 2))"
+  echo 'Named console selection and compatibility launchers passed.'
+fi

@@ -40,8 +40,8 @@ Hosted CI results also retain their scope: `aa29cde` bounds runner demand and
 improves retained diagnostics. An unallocated or cancelled runner did not test
 its configuration; a different architecture or local pass does not replace it.
 
-Canonical references: [C++ boundaries](../CPP-BOUNDARIES.md),
-[execution contract](../ENGINE-CONTRACT.md), [refactoring](../REFACTORING.md),
-[prepared realtime](../PREPARED-REALTIME.md), [workers](../OFFLINE-WORKERS.md),
-[noise migration](../RANDOMNESS.md), [timing](../TIMING.md),
-[offline sessions](../OFFLINE-SESSIONS.md) and [CI](../CI.md).
+Canonical references: [C++ boundaries](../architecture/CPP-BOUNDARIES.md),
+[execution contract](../architecture/ENGINE-CONTRACT.md), [refactoring](../plans/REFACTORING.md),
+[prepared realtime](../architecture/PREPARED-REALTIME.md), [workers](../architecture/OFFLINE-WORKERS.md),
+[noise migration](../architecture/RANDOMNESS.md), [timing](../architecture/TIMING.md),
+[offline sessions](../architecture/OFFLINE-SESSIONS.md) and [CI](../CI.md).

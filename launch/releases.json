@@ -1,0 +1,30 @@
+{
+  "latest": "controller-maps",
+  "releases": {
+    "controller-maps": {
+      "revision": "b86c191065bcfcafcb2f743a7d92ca71f7d2369a",
+      "directory": "console-map-01",
+      "recipe": "release"
+    },
+    "controller-monitor": {
+      "revision": "17b99e8921742f2958afaa9f080f8d1c5f1fdf2e",
+      "directory": "console-controller-01",
+      "recipe": "release"
+    },
+    "workspaces": {
+      "revision": "b8e69ace130b78b5677b1f82291cc270c579e750",
+      "directory": "console-workspaces-01",
+      "recipe": "release"
+    },
+    "build-label": {
+      "revision": "be82b2720d9a1777539692d42eeda02b6a5b6b8d",
+      "directory": "console-identity",
+      "recipe": "release"
+    },
+    "live-display": {
+      "revision": "5c5945387be64f18ad6793c11ac7a79339ad5489",
+      "directory": "console-live",
+      "recipe": "original"
+    }
+  }
+}

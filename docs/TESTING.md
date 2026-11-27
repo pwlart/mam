@@ -178,7 +178,7 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   odd/even and remainder lengths, skipped empty repetitions, 1024-frame block
   boundaries, reset/event cutoff, repeated offset/gain and final-loop meters.
   Invalid channels and unrepresentable sample counts fail before state mutation.
-  The [offline session contract](OFFLINE-SESSIONS.md) records intentional changes
+  The [offline session contract](architecture/OFFLINE-SESSIONS.md) records intentional changes
   from legacy overlapping writes and discarded remainder frames.
 - Twelve CLI session-export regressions inspect generated WAV files using an
   independent native RIFF reader. They check odd/even mono lengths, stereo and
@@ -255,7 +255,7 @@ TSan is a race detector, not an allocation/deadline or audio-device check.
 Do not combine it with ASan/UBSan/LTO. A focused repeated test is appropriate
 for an intermittent concurrency regression, preserving the first failure log.
 The current prepared realtime guarantees and remaining gaps are documented in
-[the execution contract](ENGINE-CONTRACT.md), with [nodeFlow-derived next steps](NODEFLOW-ADOPTION.md).
+[the execution contract](architecture/ENGINE-CONTRACT.md), with [nodeFlow-derived next steps](plans/NODEFLOW-ADOPTION.md).
 
 All generated audio lives in private temporary directories and is cleaned up.
 CTest failures return a nonzero exit status; a configuration with no tests is
@@ -301,7 +301,7 @@ MAM synthesizes/processes graphs and has a separate native streaming PCM stem
 renderer. Live/graph-integrated file-player nodes and a native Draft 2020 JSON
 Schema validator remain future work. The optional Python companion provides
 explicit offline schema preflight. Native noise ownership is covered by its
-[seed contract](RANDOMNESS.md); legacy transport truncation, modulation/reset
+[seed contract](architecture/RANDOMNESS.md); legacy transport truncation, modulation/reset
 semantics and summation order still prevent a universal determinism claim.
 The selected Python ST/YM
 chip sound is not reproduced by `mam_chip`; retain printed approved buses.

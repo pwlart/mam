@@ -57,5 +57,5 @@ backend. Typed versioning, bounded telemetry and owner-loss policy precede that
 change; neither RPC nor UI code belongs in the audio callback.
 
 Canonical references: [live MIDI](../LIVE-MIDI.md),
-[console architecture](../CONSOLE-ARCHITECTURE.md),
+[console architecture](../architecture/CONSOLE-ARCHITECTURE.md),
 [console guide](../MACOS-CONSOLE.md) and [controller plan](../plans/STANDALONE-CONSOLE-MIDI.md).

@@ -7,7 +7,7 @@ summaries, not a claim that private raw logs or captures are available publicly.
 The [migration ledger](../DOCUMENTATION-MIGRATION.md) records their provenance.
 
 For current commands, supported fixtures and known measurement limits, use
-[TESTING](../TESTING.md). For current work, use [HANDOVER](../../HANDOVER.md).
+[TESTING](../TESTING.md). For current work, use [HANDOVER](../HANDOVER.md).
 
 ## Historical software checkpoints
 

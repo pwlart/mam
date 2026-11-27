@@ -42,6 +42,6 @@ identity fixes. That broad confirmation is distinct from exhaustive Poly,
 controller or device-recovery coverage. Keep source tests, hardware observations
 and listener responses separately labelled in the verification index.
 
-Canonical references: [console architecture](../CONSOLE-ARCHITECTURE.md),
+Canonical references: [console architecture](../architecture/CONSOLE-ARCHITECTURE.md),
 [console guide](../MACOS-CONSOLE.md), [testing](../TESTING.md) and
 [verification](../verification/README.md).

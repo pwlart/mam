@@ -16,7 +16,7 @@ Use `./build/default/mam --help` for the complete engine option list.
 
 A graph render without `--wav` may open the audio device. Start with offline
 rendering. The live session path has known startup and callback limitations;
-see [the roadmap](ROADMAP.md).
+see [the roadmap](plans/ROADMAP.md).
 
 The [live MIDI guide](LIVE-MIDI.md) explains the separate command that produces
 audio, including explicit output/source selection, release/sustain and session
@@ -34,7 +34,7 @@ The selected file format and frame report use the rendered channel count.
 Parsed session and bus channel counts other than 1 or 2 fail before rack
 loading/output creation. This is a layout check, not strict JSON Schema
 validation. Loop, duration and reset semantics are described in
-[offline sessions](OFFLINE-SESSIONS.md).
+[offline sessions](architecture/OFFLINE-SESSIONS.md).
 
 [Native stem manifests](NATIVE-STEMS.md) define sample rate, channels, exact
 frames, fades and source windows. Inputs are PCM WAV; compressed audio needs
@@ -58,7 +58,7 @@ preflight. Neither a local job nor a plugin path is an untrusted-code sandbox.
 
 Record the recipe, source hashes, seed, sample rate and build information.
 For native PCM assembly, ordered Float32 summation is tested. Native chip/clap
-noise now uses [owned streams and explicit seed precedence](RANDOMNESS.md),
+noise now uses [owned streams and explicit seed precedence](architecture/RANDOMNESS.md),
 including session racks. Fractional timing, modulation/reset semantics and
 summation order remain broader limits; a seed is not proof of arbitrary graph
 equivalence across thread/block counts.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a stable latest-console launcher with named, revision-checked local builds.
+  Group architecture, plans and current handover under the documentation index.
+
 - Save and load the MIDI channel and three direct CC assignments as a portable
   controller map. Existing v1 and v2 sound presets restore their original routes.
 

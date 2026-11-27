@@ -16,19 +16,19 @@ is easier to review than a broad engine rewrite.
 
 Tests and public examples must run without recordings, a device, network access
 or the maintainer's workspace. Update docs and schemas when contracts change.
-For implementation moves, follow the [C++ boundary plan](docs/CPP-BOUNDARIES.md)
+For implementation moves, follow the [C++ boundary plan](docs/architecture/CPP-BOUNDARIES.md)
 and keep source extraction separate from timing or sound changes.
 A passing offline test does not establish glitch-free realtime playback;
-read the [execution contract](docs/ENGINE-CONTRACT.md).
+read the [execution contract](docs/architecture/ENGINE-CONTRACT.md).
 
 Good first contributions: a clearer diagnostic, missing failure-path test,
 parameter-unit documentation, recipe verification or a small guide improvement.
-The [roadmap](docs/ROADMAP.md) gives larger tasks with acceptance criteria.
+The [roadmap](docs/plans/ROADMAP.md) gives larger tasks with acceptance criteria.
 Discuss substantial API and sound changes before implementation.
 
 ## Working decisions and evidence
 
-Start with [the current pickup](HANDOVER.md). MAM's roadmap, contracts and
+Start with [the current pickup](docs/HANDOVER.md). MAM's roadmap, contracts and
 reusable engineering decisions belong in this repository. Contributors do not
 need a private parent checkout. Preserve historical evidence; distill portable
 lessons instead of importing personal paths, recordings or raw device reports.

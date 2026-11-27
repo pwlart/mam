@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Open an existing app; use tools/console.sh build to create a fresh candidate.
-set -u
-repo_dir="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
-if [[ $# -gt 1 ]]; then
-  printf 'Usage: MAM_CONSOLE.command [APP_PATH]\n' >&2
-  exit 2
-fi
-result=0
-bash "$repo_dir/tools/console.sh" open "${1:-$repo_dir/build/console/MAM Console.app}" || result=$?
-if [[ "$result" -ne 0 && -t 0 ]]; then
-  printf '\nPress Return to close.\n'
-  IFS= read -r || true
-fi
-exit "$result"
+set -eu
+root="$(cd -- "$(dirname -- "$0")" && pwd)"
+exec bash "$root/launch/MAM_CONSOLE.command" "$@"

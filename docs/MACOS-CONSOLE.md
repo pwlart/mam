@@ -347,10 +347,10 @@ failure/overwrite behavior and independent build metadata. Waveform and spectrum
 fixtures use generated tones, silence, stereo phase and transient cases;
 manual playing remains a separate check of the live display.
 
-The [architecture plan](CONSOLE-ARCHITECTURE.md) describes the replaceable
+The [architecture plan](architecture/CONSOLE-ARCHITECTURE.md) describes the replaceable
 backend and proposed supervised gRPC engine process. The current app uses an
 in-process C ABI adapter; it has no RPC server, remote control, graph editor,
 timeline, plugin hosting or general performance recording. Recent-output debug
 capture is a bounded diagnostic facility. Live LFOs, effects, chip/percussion
-instruments and groove sequencing follow the [musical roadmap](ROADMAP.md);
+instruments and groove sequencing follow the [musical roadmap](plans/ROADMAP.md);
 their graph counterparts are not connected to this keyboard console yet.

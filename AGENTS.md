@@ -1,18 +1,19 @@
 # Working on MAM
 
-Read `HANDOVER.md`, `README.md`, `CONTRIBUTING.md`, `docs/TESTING.md` and the relevant contract.
+Read `docs/HANDOVER.md`, `README.md`, `CONTRIBUTING.md`, `docs/TESTING.md` and the relevant contract.
 MAM is standalone: do not assume access to its author's private music workspace.
 
 - Keep current pickup, reusable decisions and contracts inside MAM. The parent
   music project owns production integration and private evidence. Curate portable
-  knowledge; never copy private audit trees wholesale. Current planning lives in
-  `docs/plans/STANDALONE-CONSOLE-MIDI.md`; proposed features are not capabilities.
+  knowledge; never copy private audit trees wholesale. Add every MAM plan to `docs/plans/README.md`. Architecture lives in
+  `docs/architecture/`. The named release catalog in `launch/releases.json`
+  selects the build opened by `MAM_LATEST.command`.
 
 - Use C++20, CMake targets, RAII, owned state, explicit frame/channel units and
   bounded memory. Keep DSP, CLI parsing, CoreAudio and offline I/O separate.
 - Put substantial non-template implementations in compiled source files with
   explicit target dependencies; retain templates and deliberate small inline
-  primitives in headers. Follow `docs/CPP-BOUNDARIES.md`; do not require a source
+  primitives in headers. Follow `docs/architecture/CPP-BOUNDARIES.md`; do not require a source
   file for every header or mix mechanical extraction with sound/timing changes.
 - Preserve sound/timing unless the issue calls for a change. Explain audible
   differences and retain regression evidence.
@@ -22,7 +23,7 @@ MAM is standalone: do not assume access to its author's private music workspace.
 - Tests generate their inputs and run without devices, production media or
   network access. Use private temporary/build directories.
 - Do not claim an allocation-free callback, universal scheduler determinism
-  or native strict schema validation. See `docs/ROADMAP.md` for existing gaps.
+  or native strict schema validation. See `docs/plans/ROADMAP.md` for existing gaps.
 - Queue policies must be executable. Never wait for a stopped consumer,
   silently discard triggers, or infer completion from a sleep.
 - New random sources must be owned and seeded. Preserve integer frames;
