@@ -61,6 +61,8 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     private var parameterReplies: [@Sendable (UInt32?) -> Void] = []
     private var shutdowns: [@Sendable () -> Void] = []
     private var eventLog: [String] = []
+    private var visualizationRequests = 0
+    private var visualizations: [@Sendable (Result<LiveVisualizationSnapshot, ConsoleFailure>) -> Void] = []
     private var snapshotsRequested = 0
     private var stopsRequested = 0
     private var parameterRequests: [(Int, Float)] = []
@@ -83,6 +85,8 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     var startRequests: [SessionRequest] { locked { requests } }
     var controlRequests: [(Int, Float)] { locked { parameterRequests } }
     var pendingSnapshots: Int { locked { snapshots.count } }
+    var visualizationCount: Int { locked { visualizationRequests } }
+    var pendingVisualizations: Int { locked { visualizations.count } }
     var snapshotCount: Int { locked { snapshotsRequested } }
     var stopCount: Int { locked { stopsRequested } }
     var shutdownCount: Int { locked { shutdowns.count } }
@@ -106,6 +110,14 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     }
     func snapshot(_ completion: @escaping SnapshotReply) {
         locked { snapshotsRequested += 1; snapshots.append(completion) }
+    }
+    func visualization(_ completion: @escaping @Sendable (Result<LiveVisualizationSnapshot, ConsoleFailure>) -> Void) {
+        locked { visualizationRequests += 1; visualizations.append(completion) }
+    }
+    func deliverVisualization(_ result: Result<LiveVisualizationSnapshot, ConsoleFailure>) throws {
+        let reply = locked { visualizations.isEmpty ? nil : visualizations.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending visualization") }
+        reply(result)
     }
     func start(_ request: SessionRequest, completion: @escaping @Sendable (Bool) -> Void) {
         locked { requests.append(request); starts.append(completion); eventLog.append("start") }
@@ -201,17 +213,17 @@ private func until(_ message: String, _ condition: @MainActor () -> Bool) async 
 }
 
 @MainActor
-private func readyModel() async throws -> (ConsoleModel, FakeConsoleBackend) {
+private func readyModel(visualizationNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) async throws -> (ConsoleModel, FakeConsoleBackend) {
     let backend = try FakeConsoleBackend()
-    let model = ConsoleModel(backend: backend, defaults: TestPreferences())
+    let model = ConsoleModel(backend: backend, defaults: TestPreferences(), visualizationNow: visualizationNow)
     model.load()
     try await until("metadata and inventory applied") { model.canStart }
     return (model, backend)
 }
 
 @MainActor
-private func runningModel() async throws -> (ConsoleModel, FakeConsoleBackend) {
-    let (model, backend) = try await readyModel()
+private func runningModel(visualizationNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) async throws -> (ConsoleModel, FakeConsoleBackend) {
+    let (model, backend) = try await readyModel(visualizationNow: visualizationNow)
     model.start()
     try backend.acknowledgeStart(true)
     try await until("running fixture status requested") { backend.pendingSnapshots == 1 }
@@ -766,6 +778,114 @@ struct ConsoleStateTests {
             try require(model.displayedError.contains("Previous MIDI startup failed"), "Last session error was hidden")
             model.start()
             try require(model.pendingStart && model.displayedError.isEmpty, "A previous error appeared as the new Start outcome")
+        }
+
+        try await test("signal analysis is running-only and limited to one request at fifteen hertz") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await readyModel(visualizationNow: { now })
+            model.pollVisualization()
+            try require(backend.visualizationCount == 0, "Idle polling analyzed or activated a device")
+            model.start()
+            try backend.acknowledgeStart(true)
+            try await until("visual fixture session status requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running, values: model.parameters.map { $0.defaultValue })
+            try await until("visual fixture running") { model.snapshot.state == .running }
+            model.pollVisualization()
+            now = now.advanced(by: .seconds(1))
+            for _ in 0..<100 { model.pollVisualization() }
+            try require(backend.visualizationCount == 1, "A slow analysis queued extra work")
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("signal applied") { model.visualization.available }
+            model.pollVisualization()
+            try require(backend.visualizationCount == 2, "Fresh analysis did not resume")
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 9000)))
+            try await until("second signal applied") { model.visualization.endFrame == 9000 }
+            now = now.advanced(by: .milliseconds(66))
+            model.pollVisualization()
+            try require(backend.visualizationCount == 2, "Analysis exceeded the fifteen-hertz cap")
+            now = now.advanced(by: .milliseconds(1))
+            model.pollVisualization()
+            try require(backend.visualizationCount == 3, "Analysis did not resume at its next interval")
+            try require(backend.startRequests.count == 1 && backend.stopCount == 0 && backend.controlRequests.isEmpty, "Visualization changed playback")
+        }
+
+        try await test("Hold freezes only the display and rejects its outstanding analysis") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await runningModel(visualizationNow: { now })
+            model.pollVisualization()
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("initial signal") { model.visualization.available }
+            now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            model.toggleVisualizationHold()
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 16000)))
+            for _ in 0..<10 { model.pollVisualization() }
+            try require(model.visualizationHeld && backend.visualizationCount == 2, "Hold admitted analysis")
+            model.toggleVisualizationHold()
+            try await until("fresh analysis after Hold") { model.pollVisualization(); return backend.visualizationCount == 3 }
+            try require(model.visualization.endFrame == 8192, "An old in-flight result escaped Hold")
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 24000)))
+            try await until("unheld result") { model.visualization.endFrame == 24000 }
+            try require(model.snapshot.state == .running && backend.stopCount == 0 && backend.controlRequests.isEmpty, "Hold changed the synth")
+        }
+
+        try await test("Stop retains the last visual and new Start discards older session results") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await runningModel(visualizationNow: { now })
+            model.pollVisualization()
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("initial running visual") { model.visualization.available }
+            now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            model.stop()
+            model.poll()
+            try backend.deliverSnapshot(.stopped)
+            try await until("stopped visual fixture") { model.canStart }
+            try require(model.visualization.endFrame == 8192, "Stop erased the displayed waveform")
+            model.pollVisualization()
+            try require(backend.visualizationCount == 2, "Stopped view analyzed retained history repeatedly")
+            model.start()
+            try require(!model.visualization.available && !model.visualizationHeld, "New Start kept stale signal")
+            try backend.acknowledgeStart(true)
+            try await until("next session status requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running)
+            try await until("next session running") { model.snapshot.state == .running }
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 50000)))
+            try await until("old request drained before current request") { model.pollVisualization(); return backend.visualizationCount == 3 }
+            try require(!model.visualization.available, "Old-session trace entered the new session")
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 10000)))
+            try await until("new session signal") { model.visualization.endFrame == 10000 }
+        }
+
+        try await test("analysis errors and malformed values preserve playback and the last display") {
+            var now = ContinuousClock.now
+            let (model, backend) = try await runningModel(visualizationNow: { now })
+            model.pollVisualization()
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try await until("signal before failure") { model.visualization.available }
+            now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            try backend.deliverVisualization(.failure(ConsoleFailure(message: "Snapshot changed; retry")))
+            try await until("analysis error visible") { !model.visualizationMessage.isEmpty }
+            try require(model.snapshot.state == .running && model.displayedError.isEmpty && model.visualization.endFrame == 8192, "Visualization failure became playback failure")
+            now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            var invalid = fixtureVisualization(endFrame: 9000); invalid.bands[0].dbfs = .nan
+            try backend.deliverVisualization(.success(invalid))
+            try await until("invalid analysis reported") { model.visualizationMessage.contains("invalid data") }
+            try require(model.visualization.endFrame == 8192, "Nonfinite telemetry reached the view")
+            now = now.advanced(by: .seconds(1)); model.pollVisualization()
+            try backend.deliverVisualization(.success(fixtureVisualization(endFrame: 10000)))
+            try await until("analysis recovered") { model.visualization.endFrame == 10000 }
+            try require(model.visualizationMessage.isEmpty && backend.stopCount == 0, "Analysis could not recover independently")
+        }
+
+        try await test("shutdown ignores an outstanding signal result without an extra analysis request") {
+            let (model, backend) = try await runningModel()
+            model.pollVisualization()
+            let flag = CompletionFlag()
+            model.shutdown { flag.finished = true }
+            try backend.deliverVisualization(.success(fixtureVisualization()))
+            try backend.finishShutdown()
+            try await until("visual shutdown complete") { flag.finished }
+            model.pollVisualization()
+            try require(!model.visualization.available && backend.visualizationCount == 1, "Shutdown admitted stale signal data")
         }
 
         print("\(passed) device-free console lifecycle cases passed")

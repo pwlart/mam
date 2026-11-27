@@ -75,11 +75,16 @@ bool AudioHistory::write(std::span<const float> samples, uint32_t frames) noexce
 }
 
 AudioHistorySnapshot AudioHistory::snapshot() const {
+    return snapshotRecent(historyFrames_);
+}
+
+AudioHistorySnapshot AudioHistory::snapshotRecent(uint64_t maxFrames) const {
+    if (maxFrames == 0) throw std::invalid_argument("Audio history window must contain at least one frame");
     AudioHistorySnapshot result;
     result.sampleRate = sampleRate_;
     for (uint32_t attempt = 1; attempt <= 3; ++attempt) {
         const auto end = completedFrames_.load(std::memory_order_seq_cst);
-        const auto count = std::min(end, historyFrames_);
+        const auto count = std::min({end, historyFrames_, maxFrames});
         const auto start = end - count;
         result.interleaved.resize(static_cast<size_t>(count) * 2);
         bool complete = true;

@@ -3,6 +3,7 @@
 #include "LiveMidiOptions.hpp"
 #include "LiveMidiRenderer.hpp"
 #include "LiveParameters.hpp"
+#include "LiveVisualization.hpp"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -112,6 +113,9 @@ public:
     // Detaches recent output on a control thread; valid while running or after
     // Stop. A new Start resets history. No backend/device calls or disk writes.
     LiveCapturedAudio capture() const;
+    // Copies only a bounded recent FFT window and analyzes after releasing the
+    // controller lock. No history is a normal unavailable result, not a fault.
+    LiveVisualization visualization() const;
 
 private:
     struct Impl;

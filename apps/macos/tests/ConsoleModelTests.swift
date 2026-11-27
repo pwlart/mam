@@ -250,6 +250,41 @@ struct ConsoleModelTests {
             let object = try JSONSerialization.jsonObject(with: request.contextData()) as? [String: Any]
             try expect(object?["console_build"] != nil && object?["requested_preset_at_export"] != nil && object?["pending_control_targets_at_export"] != nil, "Capture context lost debugging state")
         }
+        try test("live visualization decodes fixed waveform and spectrum dimensions") {
+            let fixture = fixtureVisualization()
+            let decoded = try JSONDecoder().decode(LiveVisualizationSnapshot.self, from: JSONEncoder().encode(fixture))
+            try expect(decoded.valid && decoded.waveformLeft.count == 256 && decoded.bands.count == 20, "Signal contract was not preserved")
+            try expect(decoded.waveformLeft[0].max == 0.25 && decoded.waveformRight[0].max == 0.125, "Physical stereo amplitudes were normalized")
+            try expect(LiveVisualizationSnapshot.empty.valid && !LiveVisualizationSnapshot.empty.available, "Empty signal claimed audio data")
+        }
+        try test("live visualization rejects malformed shape nonfinite and impossible metadata") {
+            let valid = fixtureVisualization()
+            var bad = valid; bad.bands.removeLast(); try expect(!bad.valid, "Short spectrum accepted")
+            bad = valid; bad.waveformRight.removeLast(); try expect(!bad.valid, "Short waveform accepted")
+            bad = valid; bad.waveformLeft[0].min = 1; try expect(!bad.valid, "Reversed extrema accepted")
+            bad = valid; bad.bands[0].dbfs = .nan; try expect(!bad.valid, "NaN level accepted")
+            bad = valid; bad.bands[0].dbfs = 1; try expect(!bad.valid, "Out-of-scale level accepted")
+            bad = valid; bad.resolutionHz = 1; try expect(!bad.valid, "Inconsistent FFT resolution accepted")
+            bad = valid; bad.sampleRate = .infinity; try expect(!bad.valid, "Infinite rate accepted")
+            bad = valid; bad.windowFrames = 9000; try expect(!bad.valid, "Oversized FFT input accepted")
+            bad = valid; bad.fftSize = 8193; try expect(!bad.valid, "Invalid FFT dimension accepted")
+            bad = valid; bad.endFrame = 1; try expect(!bad.valid, "Invalid frame range accepted")
+            bad = valid; bad.available = false; try expect(!bad.valid, "Unavailable state carried data")
+        }
+        try test("live visualization retains Nyquist-limited unsupported bands explicitly") {
+            var value = fixtureVisualization()
+            value.sampleRate = 8000
+            value.fftSize = 2048
+            value.windowFrames = 2048
+            value.resolutionHz = 8000.0 / 2048
+            for index in value.bands.indices where value.bands[index].lowHz >= 4000 {
+                value.bands[index].supported = false
+                value.bands[index].dbfs = -90
+            }
+            try expect(value.valid && value.bands.contains(where: { !$0.supported }), "Low-rate signal lost nominal band layout")
+            value.bands[19].supported = true
+            try expect(!value.valid, "Band above Nyquist reported measurable energy")
+        }
         print("\(cases) device-free console model cases passed")
     }
 }

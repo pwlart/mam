@@ -116,6 +116,25 @@ TEST_CASE("audio history handles a block larger than physical ring capacity") {
     CHECK(validSequence(snapshot));
 }
 
+TEST_CASE("audio history recent windows cap copies without changing full export history") {
+    AudioHistory history(8000, 0.001, 0.0005);
+    CHECK_THROWS_AS(history.snapshotRecent(0), std::invalid_argument);
+    CHECK(history.snapshotRecent(3).interleaved.empty());
+    REQUIRE(history.write(sequence(0, 37), 37));
+    const auto before = history.snapshot();
+    const auto recent = history.snapshotRecent(3);
+    CHECK(recent.startFrame == 34);
+    CHECK(recent.endFrame == 37);
+    CHECK(recent.totalFrames == 37);
+    CHECK(recent.interleaved == sequence(34, 3));
+    CHECK(history.snapshotRecent(10000).interleaved == before.interleaved);
+    CHECK(history.snapshot().interleaved == before.interleaved);
+    // An older slot racing reuse need not invalidate the smaller reader.
+    AudioHistoryTestAccess::invalidate(history, 29);
+    CHECK_THROWS_AS(history.snapshot(), AudioHistoryBusy);
+    CHECK(history.snapshotRecent(3).interleaved == recent.interleaved);
+}
+
 TEST_CASE("audio history short input latches capture fault without changing prior audio") {
     AudioHistory history(8000, 0.001, 0.0005);
     REQUIRE(history.write(sequence(0, 3), 3));
@@ -191,7 +210,7 @@ TEST_CASE("audio history concurrent snapshots never mix stereo or frame generati
     unsigned observed = 0, busy = 0;
     do {
         try {
-            const auto snapshot = history.snapshot();
+            const auto snapshot = observed % 2 == 0 ? history.snapshot() : history.snapshotRecent(13);
             valid = valid && validSequence(snapshot) && snapshot.endFrame % blockFrames == 0 &&
                     snapshot.endFrame <= blocks * blockFrames;
             ++observed;

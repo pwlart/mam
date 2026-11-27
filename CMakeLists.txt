@@ -99,7 +99,8 @@ target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_
     "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_hardware PRIVATE -fblocks)
 add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/PolySynth.cpp
-    src/live/AudioHistory.cpp src/live/LiveSessionWatchdog.cpp src/tools/CoreBuildInfo.cpp)
+    src/live/AudioHistory.cpp src/live/LiveVisualization.cpp
+    src/live/LiveSessionWatchdog.cpp src/tools/CoreBuildInfo.cpp)
 target_link_libraries(mam_live_core PUBLIC mam_midi)
 add_custom_target(mam_core_build_identity
     COMMAND ${CMAKE_COMMAND}

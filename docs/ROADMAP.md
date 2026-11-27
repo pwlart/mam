@@ -21,12 +21,13 @@ See [governance](../GOVERNANCE.md) for how changes are reviewed.
 The first Acid + Poly implementation passes its software checks. It adds one new
 live instrument, not a general live rack host. Existing graph chip, percussion,
 effects and modulation code is useful groundwork; its presence does not make
-those features playable or editable in the console. The maintainer's first
-console test reported parameter changes without audible effect. A reproduced
-stale-telemetry rollback is being corrected with explicit command receipts;
-recent-output capture and separate Console/Core build identities make the next
-check inspectable. This does not establish the historical audible cause or full
-Poly listening acceptance.
+those features playable or editable in the console. A reproduced stale-telemetry
+rollback was corrected with explicit command receipts. Recent-output capture
+and separate Console/Core identities make discrepancies inspectable. The
+maintainer confirmed basic operation of `7a9571e`, then requested a live waveform
+and twenty-band spectrum. These read-only displays support the current musical
+work; they do not add an audio equalizer or establish complete Poly/recovery
+coverage. Movement and effects remain the next audible feature milestone.
 
 ## Supporting engineering work
 
@@ -56,6 +57,14 @@ not yet used by transport or playback; the P1 timing item remains open.
 [C++ implementation extraction](CPP-BOUNDARIES.md) proceeds separately from
 sound/timing changes, with explicit target dependencies and local validation.
 
+- Added live L/R waveform envelopes and twenty logarithmic frequency-energy
+  bands, reading bounded recent output away from the audio callback. Explicit
+  waveform zoom affects drawing only. Hold freezes the display; new sessions
+  clear it. This is visual analysis, with
+  generated-signal checks and separate manual verification, not live EQ processing.
+- Repaired stale GUI control rollback with numbered renderer receipts and added
+  exact recent-output WAV/JSON export plus independent Console/Core identities.
+  The maintainer subsequently confirmed basic console operation at `7a9571e`.
 - Added Acid + Poly with twelve native parameter definitions, a fixed
   eight-voice synth, richer Acid controls, five factory sounds and versioned
   presets with v1 migration. At the `0d99d39` checkpoint, all 317 native cases
@@ -63,14 +72,14 @@ sound/timing changes, with explicit target dependencies and local validation.
   generated Acid comparisons
   preserve 4,062,960 stereo frames exactly against the preceding version.
   Instrument selection and a Poly factory preset were checked in an idle UI
-  copy. The subsequent user parameter-response report is feedback requiring
-  investigation; full new-instrument listening acceptance remains open.
+  copy. The subsequent control report led to the receipt repair and basic
+  operation confirmation above; comprehensive new-instrument coverage remains open.
 - Added the first [SwiftUI console](MACOS-CONSOLE.md) and a reusable live-session
   controller shared with the CLI. Explicit lifecycle, independent parameter
   commands, bounded Panic, sample-peak meters, stable device identity and
   validated portable presets have generated tests. Initial preset values are
   admitted before activation. The console uses a replaceable in-process
-  adapter; its hardware audition and supervised RPC transport remain open.
+  adapter; broader device recovery checks and supervised RPC transport remain open.
 - Corrected CoreMIDI lifetime for the long-lived console: discovery, monitoring
   and live sessions retain one shared successful client until process exit.
   Failed discovery invalidates stale UI inventory and shows service diagnostics.
@@ -148,18 +157,16 @@ from corrected frame placement/export layout and the unintegrated rational-clock
 ## Next implementation sequence
 
 The selected product direction is a native SwiftUI musical console over the
-C++20 engine. The first device/lifecycle console is implemented. Its next slice
-is **Acid + Poly**: keep the legacy monophonic acid mode, add an eight-voice
-keyboard instrument with proper note gates, and expose richer sound controls
-and presets. The live parameter subset has shared native metadata; this does
-not close the wider graph-schema or realtime coverage items.
+C++20 engine. The device/lifecycle console and **Acid + Poly** are implemented,
+with richer sound controls, presets, recent-output capture and live visual
+analysis. The live parameter subset has shared native metadata; this does not
+close the wider graph-schema or realtime coverage items.
 
-1. Close the reported parameter-response issue with immediate command delivery,
-   consumed receipts and stale-telemetry regressions. Use recent-output WAV/JSON
-   capture and visible Console/Core identities to compare requested and applied
-   targets with the actual software PCM. Then audition chords, repeated notes,
-   release tails, sustain, a ninth note and repeated sessions. The historical
-   regression passes do not substitute for this new listening verdict.
+1. Use the waveform, spectrum and recent-output WAV/JSON capture to check
+   controls while playing. Keep the new visualization's manual check separate
+   from the confirmed basic operation of `7a9571e`. Continue chord, repeated-note,
+   release, sustain, ninth-note and repeated-session coverage; visible activity
+   or a generated regression pass does not substitute for a listening verdict.
 2. Add movement and space in a focused pass: supported LFO destinations and
    live effects with smooth controls. Review the existing DSP quality and
    callback behavior before exposing graph effects in the console.

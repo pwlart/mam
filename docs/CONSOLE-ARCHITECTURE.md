@@ -123,6 +123,32 @@ revision, exact tag when present and dirty state. UI labels report the two
 records independently and flag mismatches. Runtime filesystem/Git state is not
 used to relabel a loaded binary.
 
+## Live signal visualization
+
+The visualization reader reuses `AudioHistory` through a bounded recent-window
+snapshot. It copies only the analysis window rather than the ten-second export
+history. The controller takes an owned ring reference under its mutex, then
+copies and analyzes outside that lock. FFT, waveform reduction, JSON and Swift
+rendering stay outside the audio callback; no second producer or DSP mutation
+is introduced.
+
+Native analysis returns 256 min/max columns for each channel over about 80 ms,
+plus twenty logarithmic 20 Hz–20 kHz band levels. A sample-rate-adaptive FFT uses
+a Hann window and power normalization; L/R powers are averaged to preserve
+opposite-phase content. The UI displays per-band RMS dBFS with a −90 dB floor;
+wholly unavailable high-frequency bands are dimmed, and a partially available
+band integrates only up to Nyquist. Native waveform amplitudes are preserved.
+The view offers explicit 1×/4×/16× waveform magnification (default 4×), labels its
+± amplitude range and flags off-scale peaks. This affects drawing only; no
+normalization, EQ processing or sample-accurate display timing is implied.
+
+The model limits visualization polling to about 15 Hz and admits only one
+request at a time. Session generations reject stale results after a new Start
+or shutdown. Hold suspends visualization requests without suspending playback;
+Stop retains the last view, and a new Start clears it. Display errors remain
+separate from session failure. The waveform/spectrum and WAV export are separate
+readers: holding a view does not hold the export history.
+
 ## Transport direction
 
 The next user-facing work is musical: instrument choices, movement/effects,

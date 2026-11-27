@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 354 native CTest cases: 321 doctest units and 33
+The current development suite has 364 native CTest cases: 331 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -134,13 +134,19 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   WAV/JSON export tests read exact samples and cover overwrite, malformed
   context, partial failure and owned-file cleanup. Live capture is included in
   the C++ allocation probe. These checks do not prove a hardware deadline.
+- Live visualization fixtures verify Hann-windowed RMS band calibration, tone
+  placement, stereo antiphase energy, Nyquist clipping, min/max transient
+  retention and finite startup output. Recent-window snapshots preserve full
+  capture history while concurrent reads run under TSan. Swift fixtures bound
+  polling to fifteen requests per second and one outstanding response, reject
+  old session responses, isolate display errors and cover Hold/Stop/reset.
 - Tracked parameter receipts distinguish repeated values and coalesced requests;
   generated audio cases verify every supported timbre control in an appropriate
   note/envelope context, plus output gain and tuning through the controller.
   Console/Core build identity fixtures cover clean, dirty, tagged and archive
   sources, including builds after a commit without reconfiguring.
 - `bash tools/test_console.sh` separately builds/runs Swift console fixtures
-  without a device: 21 value/schema/preset cases and 30 lifecycle cases. They
+  without a device: 24 value/schema/preset cases and 35 lifecycle cases. They
   cover v1 migration, v2 validation, instrument changes, tracked requests, stale
   responses and the prepare/choose/save/cancel capture lifecycle.
   `bash tools/build_console.sh` builds the app; its Swift 6

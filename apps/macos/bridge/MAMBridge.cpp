@@ -67,6 +67,30 @@ void mam_console_destroy(MamConsole* console) {
 
 void mam_console_free_string(char* text) { std::free(text); }
 
+char* mam_console_visualization_json(MamConsole* console) {
+    try {
+        if (!console) throw std::invalid_argument("No live session controller");
+        const auto view = console->session.visualization();
+        Json left = Json::array(), right = Json::array(), bands = Json::array();
+        if (view.available) {
+            for (const auto& point : view.waveformLeft)
+                left.push_back({{"min", point.minimum}, {"max", point.maximum}});
+            for (const auto& point : view.waveformRight)
+                right.push_back({{"min", point.minimum}, {"max", point.maximum}});
+            for (const auto& band : view.bands)
+                bands.push_back({{"low_hz", band.lowHz}, {"high_hz", band.highHz},
+                    {"dbfs", band.dbfs}, {"supported", band.supported}});
+        }
+        return copyJson({{"schema_version", 1}, {"available", view.available},
+            {"sample_rate", view.sampleRate}, {"end_frame", view.endFrame},
+            {"window_frames", view.windowFrames}, {"waveform_seconds", view.waveformSeconds},
+            {"waveform_left", std::move(left)}, {"waveform_right", std::move(right)},
+            {"bands", std::move(bands)}, {"fft_size", view.fftSize}, {"resolution_hz", view.resolutionHz}});
+    } catch (const std::exception& error) {
+        try { return copyJson({{"status", "error"}, {"error", error.what()}}); } catch (...) { return nullptr; }
+    } catch (...) { return nullptr; }
+}
+
 char* mam_console_inventory_json(void) {
     try {
         auto audio = mam::hardware::discoverAudioDevices();

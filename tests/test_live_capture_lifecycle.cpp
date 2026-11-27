@@ -140,6 +140,7 @@ TEST_CASE("live capture survives stopped backend destruction with exact session 
     const auto state = std::make_shared<CaptureBackendState>();
     LiveSessionController controller(factory(state));
     CHECK_THROWS_AS(controller.capture(), std::runtime_error);
+    CHECK_FALSE(controller.visualization().available);
     REQUIRE(controller.start(options(7)));
     REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
     const auto running = controller.capture();
@@ -153,6 +154,11 @@ TEST_CASE("live capture survives stopped backend destruction with exact session 
     CHECK(running.options.sourceUniqueId == 7);
     CHECK(running.options.outputDeviceUid == "capture-fixture");
     CHECK(controller.snapshot().captureFrames == 16);
+    const auto visual = controller.visualization();
+    CHECK(visual.available);
+    CHECK(visual.endFrame == running.audio.endFrame);
+    CHECK(visual.windowFrames == 16);
+    CHECK(controller.capture().audio.interleaved == running.audio.interleaved);
     controller.requestStop();
     REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Stopped; }));
     CHECK(state->destroyed.load() == 1);
@@ -163,6 +169,8 @@ TEST_CASE("live capture survives stopped backend destruction with exact session 
     CHECK(stopped.audio.interleaved == running.audio.interleaved);
     CHECK(stopped.audio.totalFrames == 16);
     CHECK(stopped.state.captureFrames == 16);
+    CHECK(controller.visualization().endFrame == visual.endFrame);
+    CHECK(controller.visualization().waveformLeft[0].minimum == visual.waveformLeft[0].minimum);
 }
 
 TEST_CASE("live capture new start clears old history before the next backend prepares") {
@@ -185,6 +193,7 @@ TEST_CASE("live capture new start clears old history before the next backend pre
     REQUIRE(entered(state));
     CHECK(previousHistory.expired());
     CHECK(controller.snapshot().captureFrames == 0);
+    CHECK_FALSE(controller.visualization().available);
     CHECK_THROWS_AS(controller.capture(), std::runtime_error);
     CHECK(previous.audio.interleaved == generatedOutput(1));
     release(state);
@@ -206,6 +215,7 @@ TEST_CASE("live capture reports unavailable or empty history without failing pla
         REQUIRE(controller.start(options()));
         REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
         CHECK_THROWS_AS(controller.capture(), std::runtime_error);
+        CHECK_FALSE(controller.visualization().available);
         CHECK(controller.snapshot().state == LiveSessionState::Running);
         CHECK(controller.snapshot().captureFrames == 0);
         CHECK_FALSE(controller.snapshot().captureFaulted);

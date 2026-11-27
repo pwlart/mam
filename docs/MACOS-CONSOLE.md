@@ -3,9 +3,10 @@
 A local SwiftUI front end for two native keyboard instruments: **Acid**, the
 existing monophonic voice, and **Poly**, an eight-voice synth for chords,
 sustained textures and melodic parts. It provides sound controls, portable
-presets, MIDI activity and stereo sample-peak meters alongside explicit device
-selection and Start/Stop/Panic. A recent-output buffer can export a WAV and
-debug report without stopping playback. Console and core build identities
+presets, MIDI activity, stereo sample-peak meters, live waveforms and a
+twenty-band spectrum alongside explicit device selection and Start/Stop/Panic.
+A recent-output buffer can export a WAV and debug report without stopping
+playback. Console and core build identities
 are visible separately in the app.
 
 ## Build and open
@@ -24,8 +25,8 @@ Alternatively, `bash tools/build_console.sh --open` builds and opens the app.
 Quit an existing copy before rebuilding it; do not replace the app during a
 playing session.
 To build beside an existing app, use
-`bash tools/build_console.sh --output-dir build/console-next`.
-Quit the earlier console before opening `build/console-next/MAM Console.app`.
+`bash tools/build_console.sh --output-dir build/console-visuals`.
+Quit the earlier console before opening `build/console-visuals/MAM Console.app`.
 Construction, opening and device refresh do not start audio. Only **Start**
 opens the selected live output; the app never changes hardware sample rate,
 buffer size or default output and never transmits MIDI.
@@ -196,6 +197,37 @@ This does not require changing macOS permissions or restarting MIDI services.
 If discovery still fails, its operation and OSStatus remain visible; report
 those details rather than assuming the keyboard is disconnected.
 
+## Live waveform and twenty-band spectrum
+
+The **Signal** panel shows separate L/R waveform envelopes and an LED-style
+frequency display. They read MAM's recent post-gain output; there is no new
+microphone input, audio routing or sound processing. The twenty bands provide
+an EQ-style view of frequency energy, not editable equalizer gains.
+
+The waveform covers about **80 ms**, reduced to 256 minimum/maximum columns per
+channel so short peaks survive drawing. Choose **1×**, **4×** (default) or **16×**
+waveform zoom to inspect quieter output. The displayed ± amplitude range makes
+that magnification explicit, and a warning indicates peaks outside the visible
+range. Zoom changes only the drawing: stored samples, output gain and spectrum
+levels stay unchanged. There is no automatic normalization. The display is a
+recent moving window, not an oscilloscope with a phase trigger.
+
+The spectrum uses twenty logarithmic bands from **20 Hz to 20 kHz**. Bar height
+shows per-band RMS energy on a **−90 to 0 dBFS** scale. A Hann-windowed FFT uses
+the session's actual sample rate, and its size adapts to keep useful frequency
+resolution. Left and right powers are averaged separately, so opposite-phase
+stereo does not disappear through a mono sum. Bands wholly above Nyquist are
+dimmed; a band crossing Nyquist includes only its available frequency range.
+These are frequency-energy estimates, not LUFS,
+true-peak, calibrated acoustic SPL or an equalizer transfer curve.
+
+Visuals update at up to about **15 Hz**, with only one request outstanding.
+**Hold** freezes the display while audio and controls continue. Release Hold
+to resume fresh readings. Stop keeps the last view; a new Start clears it.
+A visualization error is shown separately and does not fail playback. The
+existing WAV/debug export still freezes its own ten-second window when clicked;
+Hold does not freeze that rolling audio history.
+
 ## What readings mean
 
 Meters show the most recent completed block's channel sample peaks, refreshed
@@ -230,11 +262,14 @@ backends. They do not activate an audio device. Check actual device routing,
 controls, release, repeated sessions and quit in a separate manual audition.
 For Poly, also check sustained chords, a ninth note, retriggers and pedal
 release. Verify that all release tails end and that Panic leaves exact silence.
-The user's parameter-response report is feedback from a console test, not full
-Poly listening acceptance. Recheck the affected control and export recent
-output when investigating a discrepancy; an offline test pass is not an audible
-verdict. Generated tests also cover command receipts, stale telemetry, ring
-snapshots, export failure/overwrite behavior and independent build metadata.
+After the control repair, the maintainer confirmed that the console at
+`7a9571e` works and is open. This confirms basic operation, not exhaustive
+Poly/control/recovery coverage. Export recent output when investigating a
+discrepancy; an offline test pass is not an audible verdict. Generated tests
+also cover command receipts, stale telemetry, ring snapshots, export
+failure/overwrite behavior and independent build metadata. Waveform and spectrum
+fixtures use generated tones, silence, stereo phase and transient cases;
+manual playing remains a separate check of the live display.
 
 The [architecture plan](CONSOLE-ARCHITECTURE.md) describes the replaceable
 backend and proposed supervised gRPC engine process. The current app uses an

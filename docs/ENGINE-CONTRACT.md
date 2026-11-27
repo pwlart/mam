@@ -18,6 +18,7 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Live MIDI instruments | Explicit MIDI input and HAL stereo output; legacy Acid or fixed eight-voice Poly selected before activation | One audio consumer owns instrument/voice state; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
 | macOS console | SwiftUI values/commands through a replaceable backend and native C adapter | UI calls stay off audio; one owned session worker performs device lifecycle; restart requires completed cleanup |
 | Recent-output capture | GUI-only preallocated stereo ring; detached WAV/JSON export | Single audio producer, bounded snapshot retries, separate disk queue; capture failure never stops playback |
+| Live waveform/spectrum | Read-only recent output, L/R envelopes and twenty frequency-energy bands | Bounded recent snapshots and off-callback analysis; one visual request in flight; no EQ processing or audio mutation |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
 The device-free callback harness measures first/variable blocks and detects C++
@@ -68,6 +69,17 @@ snapshot. It serializes Float32 WAV and JSON away from the audio/control queues,
 refuses overwrite and labels context as observations at the Export click rather
 than a parameter event log.
 It records no microphone input and makes no hardware-output or latency claim.
+
+Live visualization reads only a bounded recent portion of that same history.
+The audio producer is unchanged. Snapshot copying, Hann FFT, stereo power
+aggregation and waveform reduction run off-callback; display requests are
+limited to about 15 Hz with one outstanding. Twenty logarithmic 20 Hz–20 kHz
+bands report RMS dBFS energy, with unavailable Nyquist ranges indicated. The
+256-column L/R waveform preserves native amplitudes; the view applies explicit
+1×/4×/16× magnification (default 4×), labels its range and flags off-scale peaks.
+Zoom affects neither stored PCM nor spectrum levels. Hold affects display
+updates only; Stop retains the view, and a new Start clears it. Neither this
+analysis nor a failed visualization read changes sound or ends playback.
 
 Console and core identify their own build-time version/revision/tag/dirty state.
 The core identity is compiled; console metadata is bundled. Runtime Git or a

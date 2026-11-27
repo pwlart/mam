@@ -27,6 +27,7 @@ add_executable(mam_tests
     test_poly_synth.cpp
     test_live_poly.cpp
     test_audio_history.cpp
+    test_live_visualization.cpp
     test_live_capture_export.cpp
     test_core_build_info.cpp
     test_live_parameter_audio.cpp

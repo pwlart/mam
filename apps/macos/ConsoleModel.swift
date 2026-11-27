@@ -21,6 +21,9 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var inventoryMessage = ""
     @Published private(set) var captureBusy = false
     @Published private(set) var captureMessage = ""
+    @Published private(set) var visualization = LiveVisualizationSnapshot.empty
+    @Published private(set) var visualizationMessage = ""
+    @Published private(set) var visualizationHeld = false
     @Published var presetBusy = false
     @Published var channel = 1
     @Published var cutoffCC = 74
@@ -28,6 +31,10 @@ final class ConsoleModel: ObservableObject {
     @Published var envelopeCC = 1
     private let backend: any ConsoleBackend
     private let preferences: ConsolePreferences
+    private let visualizationNow: () -> ContinuousClock.Instant
+    private var visualizationInFlight = false
+    private var lastVisualizationRequest: ContinuousClock.Instant?
+    private var visualizationEpoch: UInt64 = 0
     private var pollInFlight = false
     private var startedLoading = false
     private var editingParameters = Set<Int>()
@@ -46,8 +53,10 @@ final class ConsoleModel: ObservableObject {
     private var stateEpoch: UInt64 = 0
     private var startAcknowledged = false
 
-    init(backend: any ConsoleBackend, defaults: any PreferencesStore = UserDefaults.standard) {
+    init(backend: any ConsoleBackend, defaults: any PreferencesStore = UserDefaults.standard,
+         visualizationNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         self.backend = backend
+        self.visualizationNow = visualizationNow
         self.preferences = ConsolePreferences(defaults: defaults)
         self.selection = preferences.loadSelection()
     }
@@ -148,6 +157,7 @@ final class ConsoleModel: ObservableObject {
     func selectInstrument(_ selected: ConsoleInstrument) {
         guard !active, selected != instrument, instruments.contains(where: { $0.id == selected }) else { return }
         instrument = selected
+        resetVisualization()
         values = Dictionary(uniqueKeysWithValues: parameters.map { ($0.id, $0.defaultValue) })
         clearControlIntent()
         editingParameters.removeAll()
@@ -159,6 +169,7 @@ final class ConsoleModel: ObservableObject {
         guard canStart, let inventory, let output = inventory.output(for: selection.audioUID),
               let input = inventory.input(for: selection.midiID) else { return }
         pendingStart = true
+        resetVisualization()
         stopRequested = false
         startAcknowledged = false
         stateEpoch &+= 1
@@ -186,6 +197,7 @@ final class ConsoleModel: ObservableObject {
     func stop() {
         guard active else { return }
         stopRequested = true
+        visualizationEpoch &+= 1
         clearControlIntent()
         backend.stop()
     }
@@ -310,9 +322,60 @@ final class ConsoleModel: ObservableObject {
         }
     }
 
+    private func resetVisualization() {
+        visualizationEpoch &+= 1
+        visualization = .empty
+        visualizationMessage = ""
+        visualizationHeld = false
+        lastVisualizationRequest = nil
+        // An older request still owns the single outstanding slot until its
+        // completion arrives; resetting a session must not create a backlog.
+    }
+
+    func toggleVisualizationHold() {
+        guard !terminating else { return }
+        visualizationHeld.toggle()
+        visualizationEpoch &+= 1
+        if !visualizationHeld { lastVisualizationRequest = nil }
+    }
+
+    // Called by the view's regular tick. Monotonic throttling and a single
+    // outstanding request bound analysis even when the backend is delayed.
+    func pollVisualization() {
+        guard !terminating, !pendingStart, !stopRequested, !visualizationHeld,
+              snapshot.state == .running, !visualizationInFlight else { return }
+        let now = visualizationNow()
+        if let last = lastVisualizationRequest,
+           now < last.advanced(by: .nanoseconds(66_666_667)) { return }
+        lastVisualizationRequest = now
+        visualizationInFlight = true
+        let requestedEpoch = visualizationEpoch
+        let requestedState = stateEpoch
+        backend.visualization { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                self.visualizationInFlight = false
+                guard !self.terminating, !self.pendingStart, !self.stopRequested,
+                      !self.visualizationHeld, self.visualizationEpoch == requestedEpoch,
+                      self.stateEpoch == requestedState, self.snapshot.state == .running else { return }
+                switch result {
+                case .success(let signal) where signal.valid:
+                    if signal.available && self.visualization.available && signal.endFrame < self.visualization.endFrame { return }
+                    self.visualization = signal
+                    self.visualizationMessage = ""
+                case .success:
+                    self.visualizationMessage = "Signal analysis returned invalid data; the last display is retained."
+                case .failure(let failure):
+                    self.visualizationMessage = "Signal analysis: " + failure.message
+                }
+            }
+        }
+    }
+
     func shutdown(completion: @escaping @MainActor @Sendable () -> Void) {
         guard !terminating else { return }
         terminating = true
+        visualizationEpoch &+= 1
         captureEpoch &+= 1
         preparedCapture = nil
         clearControlIntent()
@@ -332,6 +395,7 @@ final class ConsoleModel: ObservableObject {
             return
         }
         stateEpoch &+= 1
+        resetVisualization()
         clearControlIntent()
         editingParameters.removeAll()
         instrument = selected

@@ -47,6 +47,17 @@ final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
             completion(self.decode(mam_console_parameters_json(), as: ParameterCatalog.self))
         }
     }
+    func visualization(_ completion: @escaping @Sendable (Result<LiveVisualizationSnapshot, ConsoleFailure>) -> Void) {
+        queue.async {
+            guard !self.closed, let handle = self.handle else {
+                completion(.failure(ConsoleFailure(message: "Signal analysis is unavailable.")))
+                return
+            }
+            // A bounded recent window is analyzed on this control queue. No
+            // analysis, JSON or UI work is added to the audio callback.
+            completion(self.decode(mam_console_visualization_json(handle), as: LiveVisualizationSnapshot.self))
+        }
+    }
     func snapshot(_ completion: @escaping @Sendable (Result<EngineSnapshot, ConsoleFailure>) -> Void) {
         queue.async {
             guard !self.closed else { return }

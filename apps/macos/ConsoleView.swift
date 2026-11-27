@@ -38,6 +38,7 @@ struct ConsoleView: View {
             model.load()
             while !Task.isCancelled {
                 model.poll()
+                model.pollVisualization()
                 do { try await Task.sleep(for: .milliseconds(33)) }
                 catch { break }
             }
@@ -263,6 +264,9 @@ struct ConsoleView: View {
                     }.font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
+            LiveSignalVisualization(snapshot: model.visualization,
+                held: model.visualizationHeld, running: model.snapshot.state == .running,
+                message: model.visualizationMessage, toggleHold: model.toggleVisualizationHold)
         }
     }
 

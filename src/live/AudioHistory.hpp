@@ -48,6 +48,10 @@ public:
     // Throws AudioHistoryBusy if all three copies raced ring reuse; allocation
     // failure is also a control-side error, never a callback operation.
     AudioHistorySnapshot snapshot() const;
+    // Copy at most maxFrames of the latest retained output. Large requests are
+    // capped by the configured history; zero is rejected. This keeps frequent
+    // visualization reads small without changing the full export window.
+    AudioHistorySnapshot snapshotRecent(uint64_t maxFrames) const;
 
     double sampleRate() const noexcept { return sampleRate_; }
     uint64_t capacityFrames() const noexcept { return capacityFrames_; }

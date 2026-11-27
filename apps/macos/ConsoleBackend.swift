@@ -42,6 +42,7 @@ struct SessionRequest: Sendable {
 protocol ConsoleBackend: AnyObject, Sendable {
     func inventory(_ completion: @escaping @Sendable (Result<ConsoleInventory, ConsoleFailure>) -> Void)
     func parameters(_ completion: @escaping @Sendable (Result<ParameterCatalog, ConsoleFailure>) -> Void)
+    func visualization(_ completion: @escaping @Sendable (Result<LiveVisualizationSnapshot, ConsoleFailure>) -> Void)
     func snapshot(_ completion: @escaping @Sendable (Result<EngineSnapshot, ConsoleFailure>) -> Void)
     func start(_ request: SessionRequest, completion: @escaping @Sendable (Bool) -> Void)
     func stop()
@@ -55,6 +56,9 @@ protocol ConsoleBackend: AnyObject, Sendable {
 }
 
 extension ConsoleBackend {
+    func visualization(_ completion: @escaping @Sendable (Result<LiveVisualizationSnapshot, ConsoleFailure>) -> Void) {
+        completion(.success(.empty))
+    }
     func setParameterTracked(_ id: Int, value: Float, completion: @escaping @Sendable (UInt32?) -> Void) {
         setParameter(id, value: value) { accepted in completion(accepted ? 0 : nil) }
     }

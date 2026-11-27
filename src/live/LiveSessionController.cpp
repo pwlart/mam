@@ -343,4 +343,14 @@ LiveCapturedAudio LiveSessionController::capture() const {
     return result;
 }
 
+LiveVisualization LiveSessionController::visualization() const {
+    std::shared_ptr<const AudioHistory> history;
+    {
+        std::lock_guard lock(impl_->mutex);
+        history = impl_->history;
+    }
+    if (!history) return {};
+    return analyzeLiveVisualization(history->snapshotRecent(visualizationFrameCount(history->sampleRate())));
+}
+
 } // namespace mam::live

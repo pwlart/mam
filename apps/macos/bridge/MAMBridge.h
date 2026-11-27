@@ -19,6 +19,9 @@ void mam_console_destroy(MamConsole* console);
 char* mam_console_inventory_json(void);
 char* mam_console_parameters_json(void);
 char* mam_console_snapshot_json(MamConsole* console);
+// Read-only bounded waveform/spectrum analysis on the serialized control queue.
+// Errors are independent of session state; never call from an audio callback.
+char* mam_console_visualization_json(MamConsole* console);
 void mam_console_free_string(char* text);
 
 // Explicit output/source IDs from current inventory. No device-setting changes,

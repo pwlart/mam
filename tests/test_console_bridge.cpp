@@ -69,6 +69,26 @@ TEST_CASE("console capture without audio reports an error without device activat
     CHECK(takeJson(mam_console_snapshot_json(console.get())).at("audio_started") == false);
 }
 
+TEST_CASE("console visualization without audio is an empty observation without activation") {
+    std::unique_ptr<MamConsole, decltype(&mam_console_destroy)> console(mam_console_create(), mam_console_destroy);
+    REQUIRE(console != nullptr);
+    const auto view = takeJson(mam_console_visualization_json(console.get()));
+    CHECK(view.at("schema_version") == 1);
+    CHECK(view.at("available") == false);
+    CHECK(view.at("sample_rate") == 0);
+    CHECK(view.at("end_frame") == 0);
+    CHECK(view.at("window_frames") == 0);
+    CHECK(view.at("fft_size") == 0);
+    CHECK(view.at("resolution_hz") == 0);
+    CHECK(view.at("waveform_seconds") == 0);
+    CHECK(view.at("waveform_left").empty());
+    CHECK(view.at("waveform_right").empty());
+    CHECK(view.at("bands").empty());
+    CHECK(takeJson(mam_console_visualization_json(nullptr)).at("status") == "error");
+    CHECK(takeJson(mam_console_snapshot_json(console.get())).at("state") == "idle");
+    CHECK(takeJson(mam_console_snapshot_json(console.get())).at("audio_started") == false);
+}
+
 TEST_CASE("console metadata declares selectable instruments and discrete waveform choices") {
     const auto metadata = takeJson(mam_console_parameters_json());
     const auto& instruments = metadata.at("instruments");
