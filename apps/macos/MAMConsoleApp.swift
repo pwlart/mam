@@ -21,9 +21,11 @@ struct MAMConsoleApp: App {
     @NSApplicationDelegateAdaptor(ConsoleAppDelegate.self) private var appDelegate
     @StateObject private var model = ConsoleModel(backend: NativeConsoleBackend())
 
+    @StateObject private var navigation = ConsoleNavigation()
+
     var body: some Scene {
         Window("MAM Console", id: "console") {
-            ConsoleView(model: model)
+            ConsoleView(model: model, navigation: navigation)
                 .onAppear { appDelegate.model = model }
         }
         .defaultSize(width: 980, height: 820)

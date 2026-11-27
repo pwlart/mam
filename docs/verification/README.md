@@ -41,6 +41,19 @@ endpoint IDs, inventories, performances and personal capture filenames remain
 outside public source. The current audio path applies input at callback
 boundaries; none of these results measures end-to-end latency.
 
+## Standalone and workspace checks
+
+The extraction at `e4faa90` built from an independent macOS checkout in a
+path with spaces. Its default CTest suite passed 365 entries. The Swift suite
+passed 28 value and 37 lifecycle cases. An optimized Release console built
+and passed strict local signature verification. The native pulse example
+rendered 540,225 stereo Float32 frames at 44.1 kHz.
+
+The workspace review recipe is in [Testing](../TESTING.md). The new model
+regression checks the loaded sound name, parameter edits, reverting, imports
+and instrument defaults. The layout fixture exercises navigation in a running
+simulated session. Physical workflow acceptance remains open.
+
 ## Recording a new result
 
 Each new verification report should include:

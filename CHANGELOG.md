@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add Play, Sound and MIDI workspaces with a persistent session bar, signal
+  dock, capture export and separate Console/Core identities. The responsive
+  Inspector shows control receipts, metrics and build details on demand.
+
 - Own portable build/open/hardware/play launchers within MAM. The safe console
   wrapper creates fresh candidates and opens only an explicitly selected app.
 - Curate engineering decisions, verification history, design principles and a

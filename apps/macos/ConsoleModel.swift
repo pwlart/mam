@@ -11,6 +11,10 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var coreBuild: BuildIdentity?
     @Published private(set) var instrument: ConsoleInstrument = .acid
     @Published private(set) var values: [Int: Float] = [:]
+    @Published private(set) var soundName = "Acid default"
+    private var loadedSoundValues: [Int: Float] = [:]
+    var soundLabel: String { soundName + (values == loadedSoundValues ? "" : " · Modified") }
+
     // Accepted UI intent is distinct from renderer state. A target stays here
     // until a fresh snapshot proves that the audio consumer has seen it.
     @Published private(set) var pendingControlTargets: [Int: Float] = [:]
@@ -111,6 +115,7 @@ final class ConsoleModel: ObservableObject {
                     self.instruments = catalog.instruments.sorted { $0.id.rawValue < $1.id.rawValue }
                     self.parameters = catalog.parameters.sorted { $0.id < $1.id }
                     self.values = Dictionary(uniqueKeysWithValues: catalog.parameters.map { ($0.id, $0.defaultValue) })
+                    self.loadedSoundValues = self.values
                 case .success: self.message = "The engine parameter definitions are invalid. Playback is disabled."
                 case .failure(let failure): self.message = failure.message
                 }
@@ -157,8 +162,10 @@ final class ConsoleModel: ObservableObject {
     func selectInstrument(_ selected: ConsoleInstrument) {
         guard !active, selected != instrument, instruments.contains(where: { $0.id == selected }) else { return }
         instrument = selected
+        soundName = selected == .acid ? "Acid default" : "Poly default"
         resetVisualization()
         values = Dictionary(uniqueKeysWithValues: parameters.map { ($0.id, $0.defaultValue) })
+        loadedSoundValues = values
         clearControlIntent()
         editingParameters.removeAll()
         stateEpoch &+= 1
@@ -395,7 +402,7 @@ final class ConsoleModel: ObservableObject {
             parameters: values.map { ConsolePreset.Value(id: $0.key, value: $0.value) }.sorted { $0.id < $1.id })
     }
 
-    func applyPreset(_ preset: ConsolePreset) {
+    func applyPreset(_ preset: ConsolePreset, name: String = "Loaded preset") {
         guard !active else { message = "Stop playback before loading a preset."; return }
         guard let migrated = preset.migrated(for: parameters), let selected = migrated.instrument else {
             message = "This preset has unsupported parameters, controller assignments or a different format version."
@@ -411,6 +418,8 @@ final class ConsoleModel: ObservableObject {
         resonanceCC = migrated.resonanceCC
         envelopeCC = migrated.envelopeCC
         values = Dictionary(uniqueKeysWithValues: migrated.parameters.map { ($0.id, $0.value) })
+        loadedSoundValues = values
+        soundName = name
         message = ""
     }
 
@@ -418,7 +427,7 @@ final class ConsoleModel: ObservableObject {
         guard let preset = sound.preset(using: parameters) else { message = "This sound is not supported by the engine definitions."; return }
         // A sound choice preserves the player's controller/channel assignments.
         applyPreset(ConsolePreset(schemaVersion: 2, instrument: preset.instrument, channel: channel,
-            cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC, parameters: preset.parameters))
+            cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC, parameters: preset.parameters), name: sound.rawValue)
     }
 
     func prepareCapture(completion: @escaping @MainActor @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {

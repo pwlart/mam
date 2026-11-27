@@ -2,47 +2,61 @@ import SwiftUI
 
 struct ConsoleSessionView: View {
     @ObservedObject var model: ConsoleModel
+    let showConnections: () -> Void
 
     var body: some View {
-        ConsoleCard("03", "Session") {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Circle().fill(stateColor).frame(width: 8, height: 8)
-                    Text(model.terminating ? "Closing session…" : model.pendingStart ? "Preparing…" : model.snapshot.state.label)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    Spacer()
-                    if model.snapshot.sampleRateHz > 0 {
-                        Text(String(format: "%.1f kHz  /  %u frames", model.snapshot.sampleRateHz / 1000, model.snapshot.bufferFrames))
-                            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.terminating ? "Closing…" : model.pendingStart ? "Preparing…" : model.snapshot.state.label)
+                        .font(.headline.monospaced())
+                    Text(model.soundLabel).font(.caption).lineLimit(1).truncationMode(.middle)
+                        .help(model.soundLabel)
                 }
-                HStack(spacing: 10) {
-                    Button(action: model.start) { Label("Start", systemImage: "play.fill").frame(minWidth: 62) }
-                        .buttonStyle(.borderedProminent).tint(model.canStart ? ConsoleStyle.pink : Color.gray)
-                        .disabled(!model.canStart).opacity(model.canStart ? 1 : 0.45)
-                        .keyboardShortcut(.space, modifiers: [])
-                    Button(action: model.stop) { Label("Stop", systemImage: "stop.fill").frame(minWidth: 62) }
-                        .disabled(!model.active || model.terminating).keyboardShortcut(".", modifiers: .command)
-                    Spacer()
-                    Button(action: model.panic) { Label("Panic", systemImage: "speaker.slash.fill") }
-                        .disabled(model.snapshot.state != .running || model.terminating)
-                        .keyboardShortcut(.escape, modifiers: [])
-                        .help("Clear held and sustained notes without ending the session")
-                }.controlSize(.large)
-                if !model.snapshot.restartAllowed {
-                    Label("Cleanup could not finish safely. Quit and reopen MAM before another session.", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
+                Button(action: model.start) { Label("Start", systemImage: "play.fill") }
+                    .buttonStyle(.borderedProminent).tint(ConsoleStyle.pink)
+                    .disabled(!model.canStart).keyboardShortcut(.space, modifiers: [])
+                Button(action: model.stop) { Label("Stop", systemImage: "stop.fill") }
+                    .disabled(!model.active || model.terminating).keyboardShortcut(".", modifiers: .command)
+                Button(action: model.panic) { Label("Panic", systemImage: "speaker.slash.fill") }
+                    .disabled(model.snapshot.state != .running || model.terminating)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .help("Release held and sustained notes while the session continues")
+                Spacer(minLength: 0)
+                if let output = model.visibleParameters.first(where: { $0.id == 3 }) {
+                    ConsoleParameterControl(model: model, parameter: output).frame(width: 140)
                 }
+                VStack(spacing: 4) {
+                    LEDMeter(label: "L", amplitude: model.snapshot.state == .running ? model.snapshot.renderer.meterLeft : 0)
+                    LEDMeter(label: "R", amplitude: model.snapshot.state == .running ? model.snapshot.renderer.meterRight : 0)
+                }.frame(width: 152).help("Recent stereo sample peaks in dBFS")
+            }
+            HStack {
+                Button(action: showConnections) { Label("Connections", systemImage: "cable.connector") }
+                Text(routeSummary).lineLimit(1).truncationMode(.middle).help(routeSummary)
+                Spacer()
+                Text("MIDI in  \(model.snapshot.renderer.messages)").monospacedDigit()
+            }.font(.caption)
+            if !model.validControlMap {
+                Label("Choose distinct controller numbers in MIDI. CC64 is reserved for sustain.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            if !model.snapshot.restartAllowed {
+                Label("Quit and reopen MAM to finish session cleanup.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+            if !model.displayedError.isEmpty {
+                Label(model.displayedError, systemImage: "exclamationmark.triangle.fill")
+                    .lineLimit(2).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                    .help(model.displayedError)
             }
         }
+        .padding(12).background(ConsoleStyle.panel, in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private var stateColor: Color {
-        switch model.snapshot.state {
-        case .running: .green
-        case .failed: .orange
-        case .preparing, .stopping: ConsoleStyle.blue
-        default: .secondary
-        }
+    private var routeSummary: String {
+        let input = model.inventory?.input(for: model.selection.midiID)?.displayName ?? "Select MIDI input"
+        let output = model.inventory?.output(for: model.selection.audioUID)?.name ?? "Select audio output"
+        return "\(input) · Ch \(model.channel) → \(output)"
     }
 }

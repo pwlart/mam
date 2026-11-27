@@ -270,6 +270,17 @@ ctest --preset default --output-junit "$PWD/build/default/ctest.xml"
 ./build/default/tests/mam_tests --test-case='*automation*'
 ```
 
+## Review the console layout
+
+On macOS, run `bash tools/review_console_layout.sh build/layout-review-001`
+from a configured checkout. Supply a fresh output directory. The AppKit fixture
+mounts the SwiftUI views offscreen with a generated backend and writes seven
+PNGs. It covers idle, running, Hold and failure states at 740, 980 and 1280
+points wide, including an accessibility text-size environment. A separately
+mounted session switches tabs and opens Inspector while polling, holding a
+frame and retaining a capture. Physical keyboard and VoiceOver review is a
+separate interactive check.
+
 ## Adding a regression
 
 Add a focused `TEST_CASE` in `tests/`, then list any new translation unit in

@@ -11,8 +11,8 @@ The maintainer subsequently confirmed the current console works and requested
 repository independence, a more focused UI and an Xboard-inspired MIDI surface.
 The [standalone console/MIDI plan](plans/STANDALONE-CONSOLE-MIDI.md) stages that
 work: documentation ownership, UI extraction/layout, read-only controller HUD,
-maps/Learn, then internal virtual playing and explicit MIDI routes. This is
-planned work; the current console requires a selected CoreMIDI source (physical
+maps/Learn, then internal virtual playing and explicit MIDI routes. The workspace candidate implements the documentation, launchers and layout.
+The current console requires a selected CoreMIDI source (physical
 or supplied by another app) and has no MIDI output or on-screen note source.
 Documentation and UI work precede the next audible feature change;
 they do not replace the musical milestones or bring RPC forward.
@@ -178,9 +178,8 @@ with richer sound controls, presets, recent-output capture and live visual
 analysis. The live parameter subset has shared native metadata; this does not
 close the wider graph-schema or realtime coverage items.
 
-1. Establish MAM-owned current documentation and portable launchers, then
-   extract/reorganize the console without changing sound. Keep transport,
-   faults, signal and independent build identities visible. Add accurate
+1. Review the new performance workspaces and inspector with a keyboard.
+   The standalone build and view extraction are complete. Add accurate
    read-only controller telemetry/HUD before interactive virtual notes. The
    detailed plan defines independent implementation and acceptance steps.
    Alongside this work, continue chord, repeated-note, release, sustain,

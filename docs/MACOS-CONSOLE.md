@@ -42,11 +42,10 @@ The existing default build remains optimized Swift with a RelWithDebInfo core.
 An explicit `--output-dir` overrides either mode's default app destination.
 These bundles are signed locally for testing, not notarized distribution builds.
 
-The header shows **version · build type · commit · tag** separately for Console
-and Core (the tag appears only when present). Each row uses its component's
-compiled metadata: an ordinary build can show Console **Release** and Core
-**RelWithDebInfo**, while `--release` shows **Release** for both. Missing build
-metadata is labelled **Unknown build**; modified/unverified markers remain visible.
+The bottom strip shows **version · build type · commit · tag** for Console and
+Core. Each component reports its own build. An ordinary build may pair a Release
+Console with a RelWithDebInfo Core. Exact tags appear when present and missing
+configuration displays as **Unknown build**.
 Quit an existing copy before rebuilding it; do not replace the app during a
 playing session.
 To build beside an existing app, use
@@ -61,16 +60,31 @@ project, package download or the CLI's parser targets. Its minimum deployment
 target is compiled explicitly; running on the minimum OS itself remains a
 separate compatibility check.
 
-The header lists **Console** and **Core** versions, commit identifiers, exact
-Git tags when present, and modified-source status. These are independent build
-records: the console reads bundled metadata, while the native core reports its
-compiled identity. The app does not inspect a checkout or run Git at startup.
-Full commit identifiers are available in the debug details. A mismatch is shown
-explicitly, which helps distinguish an older running app from a newly built one.
+## Workspaces
+
+| Workspace | Controls |
+| --- | --- |
+| Play | Acid or Poly, factory sounds, active note, sounding voice count, sustain, cutoff, resonance and envelope amount |
+| Sound | Full instrument editor, Poly envelope stages, waveform, load and save |
+| MIDI | Output and input selectors, refresh, channel and the existing cutoff/resonance/envelope CC routes |
+| Inspector | Per-control range, requested value, pending receipt and core target, loss counters, audio format and full copyable build records |
+
+The session bar shows the current sound, routing, state, Start/Stop/Panic,
+output gain and L/R peaks. **Modified** means the current sound parameter
+values differ from those loaded. Returning all controls to their loaded values
+clears the marker. It describes the sound relative to the selected preset or
+instrument default, independently of channel or controller assignments.
+
+Use **Connections** to jump to MIDI. On smaller windows Inspector temporarily
+uses the workspace area. On wide windows it docks beside the editor. Select a
+workspace or toggle Inspector to return. The signal dock, capture export and
+component identities remain visible while the workspace scrolls. The zoom menu
+offers Auto and 1×/4×/16×. Enlarge the analyzer to see its window and amplitude
+range. Select Hold to inspect one frame. The retained capture has its own clock.
 
 ## Play
 
-1. Select the audio output and MIDI input. Start with output volume low.
+1. Open **Connections** and select the audio output and MIDI input. Start with output volume low.
    For a keyboard connected by DIN, select the interface's MIDI input.
 2. Choose **Acid** or **Poly** while stopped. Select a factory preset or load
    your own sound, then set the MIDI channel and CC assignments. Defaults are channel 1 and
@@ -167,7 +181,7 @@ until the renderer acknowledges its command receipt. Acceptance, application
 and an audible result remain distinct. This repair alone does not establish
 the historical cause of every reported unchanged sound.
 
-Expand the debug details to compare **Requested** with **Core** values. Core
+Open **Inspector** and select a control to compare **Requested** with **Core target**. Core
 values are applied targets; smoothing can still be moving the sound toward
 them. Incoming mapped MIDI controls win a conflict in the same audio block,
 and the feedback identifies that override rather than silently treating a

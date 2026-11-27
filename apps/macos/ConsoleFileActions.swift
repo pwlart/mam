@@ -59,7 +59,7 @@ enum ConsoleFileActions {
                     guard data.count <= 65_536 else { throw ConsoleFailure(message: "Preset exceeds 64 KB.") }
                     return try JSONDecoder().decode(ConsolePreset.self, from: data)
                 }.value
-                model.applyPreset(preset)
+                model.applyPreset(preset, name: url.deletingPathExtension().lastPathComponent)
             } catch { model.report("Preset could not be loaded: \(error.localizedDescription)") }
             model.presetBusy = false
         }

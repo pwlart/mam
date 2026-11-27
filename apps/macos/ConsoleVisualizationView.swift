@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 private final class WaveformDisplaySettings: ObservableObject {
     // nil selects bounded visual autoscaling; stored PCM is never changed.
+    @Published var expanded = false
     @Published var fixedZoom: Double?
     @Published var automaticScale = WaveformAutoScale()
 }
@@ -29,92 +30,60 @@ struct LiveSignalVisualization: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Divider()
-            HStack {
-                Label("WAVEFORM", systemImage: "waveform")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Label("Signal", systemImage: "waveform").font(.headline)
+                Text(state).font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
-                Text(state).font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(held ? .orange : running ? .green : .secondary)
-                HStack(spacing: 3) {
-                    displayModeButton("Live", systemImage: "waveform", selected: !held, color: .green) {
-                        setHeld(false)
-                    }
-                    .help("Follow current audio automatically. Each new session starts in Live mode.")
-                    displayModeButton("Hold", systemImage: "pause.fill", selected: held, color: .orange) {
-                        setHeld(true)
-                    }
+                displayModeButton("Live", systemImage: "waveform", selected: !held, color: .green) { setHeld(false) }
+                displayModeButton("Hold", systemImage: "pause.fill", selected: held, color: .orange) { setHeld(true) }
                     .disabled(!snapshot.available && !held)
-                    .help("Freeze only the display; audio continues playing")
-                }
-            }
-            waveform.frame(height: 98)
-                .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 4))
-                .accessibilityLabel("Stereo waveform")
-                .accessibilityValue(snapshot.available ? "Latest \(Int((snapshot.waveformSeconds * 1000).rounded())) milliseconds, display zoom \(Int(waveformZoom)) times. \(state)." : "Waiting for generated audio")
-            HStack {
-                Text("L").foregroundStyle(blue)
-                Text("R").foregroundStyle(pink)
-                Text(String(format: "%.0f ms · ±%.4g", snapshot.available ? snapshot.waveformSeconds * 1000 : 80.0, 1 / waveformZoom))
-                Spacer()
-                Text("Zoom")
-                HStack(spacing: 2) {
+                    .help("Freeze the display while the audio continues")
+                Menu {
                     Button("Auto") { display.fixedZoom = nil }
-                        .buttonStyle(.plain).padding(.horizontal, 7).padding(.vertical, 4)
-                        .foregroundStyle(display.fixedZoom == nil ? blue : .secondary)
-                        .background(.white.opacity(display.fixedZoom == nil ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 3))
-                        .accessibilityLabel("Automatic waveform zoom")
-                        .accessibilityValue(display.fixedZoom == nil ? "Selected" : "Not selected")
                     ForEach([1.0, 4.0, 16.0], id: \.self) { factor in
                         Button("\(Int(factor))×") { display.fixedZoom = factor }
-                            .buttonStyle(.plain).padding(.horizontal, 7).padding(.vertical, 4)
-                            .foregroundStyle(display.fixedZoom == factor ? blue : .secondary)
-                            .background(.white.opacity(display.fixedZoom == factor ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 3))
-                            .accessibilityLabel("Waveform zoom \(Int(factor)) times")
-                            .accessibilityValue(display.fixedZoom == factor ? "Selected" : "Not selected")
                     }
-                }.help("Visual magnification only; audio and spectrum levels stay unchanged")
+                } label: {
+                    Text(display.fixedZoom == nil ? String(format: "Auto %.1f×", waveformZoom) : "Zoom \(Int(waveformZoom))×")
+                }
+                .fixedSize().accessibilityLabel("Waveform zoom")
+                .accessibilityValue(display.fixedZoom == nil ? "Auto" : "\(Int(waveformZoom)) times")
+                .help("Magnification applies to the waveform drawing")
+                Button { display.expanded.toggle() } label: {
+                    Image(systemName: display.expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .accessibilityLabel(display.expanded ? "Compact analyzer" : "Enlarge analyzer")
+                .help(display.expanded ? "Compact analyzer" : "Enlarge analyzer")
             }
-            .font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
-            HStack {
-                if snapshot.available {
-                    Text(String(format: "Audio position %.2f s", snapshot.audioSeconds))
-                        .monospacedDigit()
-                        .accessibilityLabel("Displayed audio position")
-                        .accessibilityValue(String(format: "%.2f seconds", snapshot.audioSeconds))
-                    Spacer()
-                    Text(snapshot.waveformPeak > 0
-                         ? String(format: "Peak %.1f dBFS", 20 * log10(Double(snapshot.waveformPeak))) : "Silent output")
-                    if display.fixedZoom == nil {
-                        Text(String(format: "Auto %.1f×", waveformZoom))
-                    }
-                } else {
-                    Text(running ? "Waiting for the first audio frame…" : "Live is selected. Press Start, then play a MIDI note.")
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Stereo waveform · L / R")
+                    waveform.frame(height: display.expanded ? 136 : 74)
+                        .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityLabel("Stereo waveform")
+                        .accessibilityValue(snapshot.available ? String(format: "Display range ±%.4g. %@", 1 / waveformZoom, state) : "Waiting for audio")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("20-band spectrum · RMS / dBFS")
+                    spectrum.frame(height: display.expanded ? 136 : 74)
+                        .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityLabel("20-band frequency spectrum")
+                        .accessibilityValue(spectrumSummary)
                 }
             }
-            .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-            if waveformClipped {
-                Text("Peaks exceed the display range; reduce waveform zoom to see them.")
-                    .font(.system(size: 9, design: .monospaced)).foregroundStyle(.orange)
+            .font(.caption.monospaced()).foregroundStyle(.secondary)
+            if snapshot.available {
+                HStack {
+                    Text(String(format: "Audio %.2f s", snapshot.audioSeconds)).monospacedDigit()
+                    Text(snapshot.waveformPeak > 0 ? String(format: "Peak %.1f dBFS", 20 * log10(Double(snapshot.waveformPeak))) : "Silent output")
+                    if display.expanded { Text(String(format: "%.0f ms · ±%.4g", snapshot.waveformSeconds * 1000, 1 / waveformZoom)) }
+                    if waveformClipped { Text("Peaks exceed display range").foregroundStyle(.orange) }
+                }.font(.caption.monospaced()).foregroundStyle(.secondary)
+            } else if running {
+                Text("Waiting for the first audio frame…").font(.caption)
             }
-
-            HStack {
-                Text("20-BAND SPECTRUM")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(1)
-                Spacer()
-                Text("RMS · dBFS").font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
-            }
-            spectrum.frame(height: 144)
-                .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 4))
-                .accessibilityLabel("20-band frequency spectrum")
-                .accessibilityValue(spectrumSummary)
-            Text("20 Hz–20 kHz · stereo energy · display only")
-                .font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
-            if !message.isEmpty {
-                Text(message).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if !message.isEmpty { Text(message).font(.caption).lineLimit(2).help(message) }
         }
         .onChange(of: snapshot.endFrame, initial: true) { _, _ in
             display.automaticScale.observe(snapshot)
@@ -124,7 +93,7 @@ struct LiveSignalVisualization: View {
     private func displayModeButton(_ title: String, systemImage: String, selected: Bool,
                                    color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
+            Label(title, systemImage: selected ? "checkmark" : systemImage)
                 .font(.system(size: 11, weight: selected ? .semibold : .regular))
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .foregroundStyle(selected ? color : .secondary)

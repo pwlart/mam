@@ -3,6 +3,7 @@
 27 November 2026. This is MAM's portable design reference. It separates the
 existing visual vocabulary from the proposed workspace reorganization; the
 [implementation plan](plans/STANDALONE-CONSOLE-MIDI.md) defines delivery stages.
+The workspace candidate implements the persistent frame and responsive inspector.
 No website, parent directory, custom font download or network service is needed
 to render the console.
 
@@ -32,7 +33,7 @@ contrast checks in every native state; verify actual foreground/background pairs
 | Identity | Separate Console/Core version, build type and short revision remain visible; show tag/modified state when present |
 | Setup and inspection | Connections, channel/maps, full identities, command receipts, raw IDs and bounded event history appear on demand |
 
-Proposed Play/Sound/MIDI workspaces share one session and polling owner. Play
+The candidate’s Play/Sound/MIDI workspaces share one session and polling owner. Play
 prioritizes performance, Sound exposes detailed instrument parameters and MIDI
 offers controller mapping/monitoring. An inspector adds context without making
 an idle setup column permanent. Stopped-only preset/instrument rules remain

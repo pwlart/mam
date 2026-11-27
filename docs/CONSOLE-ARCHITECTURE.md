@@ -9,6 +9,13 @@ storage never cross into Swift. There is no new Swift DSP implementation.
 
 ## Ownership and state
 
+The app owns one ConsoleModel and one presentation-only ConsoleNavigation.
+ConsoleView owns the status and visualization polling task across workspace and
+inspector changes. The analyzer sits outside the workspace switch so its zoom
+and display settings survive navigation. File panels call the same model
+operations from every workspace. Parameter sliders release their edit state
+when they leave the view.
+
 The session controller owns one worker and one backend. Public commands only
 validate/publish intent; device preparation, activation, verification and
 cleanup run on the worker. Only successful audio activation publishes Running.

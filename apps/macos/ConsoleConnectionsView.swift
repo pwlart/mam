@@ -4,7 +4,7 @@ struct ConsoleConnectionsView: View {
     @ObservedObject var model: ConsoleModel
 
     var body: some View {
-        ConsoleCard("01", "Connections") {
+        ConsoleCard("Connections") {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Audio output").font(.caption).foregroundStyle(.secondary)
@@ -58,7 +58,7 @@ struct ConsoleMappingView: View {
     @ObservedObject var model: ConsoleModel
 
     var body: some View {
-        ConsoleCard("02", "Controller mapping") {
+        ConsoleCard("Controller mapping") {
             VStack(alignment: .leading, spacing: 12) {
                 Stepper("MIDI channel  \(model.channel)", value: $model.channel, in: 1...16)
                 Divider()
