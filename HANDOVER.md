@@ -9,7 +9,7 @@ assigned to sounding or releasing voices appear separately. The verified
 Play/Sound/MIDI workspace build was **b8e69ace130b**. The last console
 confirmed in use is Release **be82b2720d9a**.
 
-The new map review on `feat/portable-controller-maps` adds **Load map** and
+The new map review **b86c191065bc** on `feat/portable-controller-maps` adds **Load map** and
 **Save map** in MIDI → Connections. The [map contract](docs/CONTROLLER-MAPS.md)
 defines direct routing and the loading order for legacy sound presets.
 

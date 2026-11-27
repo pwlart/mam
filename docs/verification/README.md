@@ -86,6 +86,25 @@ identities both report a clean Release build of that revision, with native LTO.
   polling across navigation. Hardware comparison, keyboard focus and VoiceOver
   remain open. The [console guide](../MACOS-CONSOLE.md) gives the physical check.
 
+## Portable controller maps, 27 November 2026
+
+Release **b86c191065bc** on `feat/portable-controller-maps` passed strict
+local signature and embedded identity checks. Core and Console report the
+same clean revision. The change is confined to the console, tests and docs.
+
+- All 369 default native CTest cases, 31 Swift value cases and 40 Swift
+  lifecycle cases passed. Tests exercise the example file, failed writes,
+  a 64 KiB import limit, duplicate and reserved CCs, running-session guards,
+  the initial Start request and v1/v2 sound-preset precedence.
+- Compiling the old and new Swift preset readers separately produced identical
+  acceptance and serialized migration results for 5,460 generated preset
+  inputs. Both accepted 3,510 and rejected 1,950. The cases vary channel,
+  CC, route and preset version.
+- Ten AppKit layouts rendered, including the map file actions. The mounted
+  workspace navigation fixture passed. Physical mapping and VoiceOver await
+  review. Native sanitizers and PCM parity were last run for the controller
+  monitor; this pass changed no native renderer or bridge source.
+
 ## Recording a new result
 
 Each new verification report should include:
