@@ -2,7 +2,7 @@
 
 27 November 2026 · Community preview **0.1.0**
 
-The controller review on `feat/console-midi-observer` adds a 25-key input
+The local Release controller review **17b99e892174** on `feat/console-midi-observer` adds a 25-key input
 display to Play and a banked, read-only controller monitor to MIDI. The selected
 channel feeds both. Physical key state, pedal-sustained keys and the pitches
 assigned to sounding or releasing voices appear separately. The verified

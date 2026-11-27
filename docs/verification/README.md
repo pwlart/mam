@@ -64,6 +64,28 @@ zero stops and zero parameter commands. Reproduce with the commands in
 [Testing](../TESTING.md). Physical keyboard, focus and VoiceOver review remain
 open. The candidate has received software verification only.
 
+## Controller monitor, 27 November 2026
+
+Release **17b99e892174** on `feat/console-midi-observer` passed local strict
+signature verification on arm64 macOS. The bundled Swift and embedded native
+identities both report a clean Release build of that revision, with native LTO.
+
+- All **369 CTest entries** passed independently under default, debug, ASan,
+  UBSan and TSan. Coverage includes control-reader concurrency, event eviction,
+  unknown and zero CCs, note stealing, sustain, Acid priority and release.
+- All **29 Swift value cases and 38 lifecycle cases** passed. An additional
+  generated nine-note Poly sequence passed through the native renderer, bridge
+  formatter and Swift snapshot decoder with eight voice pitches, a pedal-held
+  note, centered bend, an observed zero CC and an unseen CC.
+- **120 pairs of Float32 stereo renders** matched the previous workspace build
+  **b8e69ace130b** byte for byte. The 18,432,000 frames cover Acid and Poly at
+  44.1, 48 and 96 kHz with each supported parameter, using capture-disabled
+  reference and changed-control sequences.
+- Nine generated layouts cover wide and narrow banks, held notes, sustained
+  notes, releases and session states. The mounted session retained capture and
+  polling across navigation. Hardware comparison, keyboard focus and VoiceOver
+  remain open. The [console guide](../MACOS-CONSOLE.md) gives the physical check.
+
 ## Recording a new result
 
 Each new verification report should include:
