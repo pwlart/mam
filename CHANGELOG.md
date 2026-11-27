@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show held and pedal-sustained notes, release-stage voice pitches, observed CC
+  banks, pitch bend and the latest sixteen received events in the console.
 - Add Play, Sound and MIDI workspaces with a persistent session bar, signal
   dock, capture export and separate Console/Core identities. The responsive
   Inspector shows control receipts, metrics and build details on demand.
@@ -13,7 +15,7 @@
   repository, with generated regression coverage in repository CI.
 - Add a standalone current handover and staged repository/UI/MIDI plan; curate
   portable knowledge while retaining private production evidence separately.
-  The proposed HUD, MIDI Learn and virtual MIDI output are not implemented.
+  Mapping/Learn and virtual MIDI output remain on the roadmap.
 - Show independent Console/Core version, build type, commit and optional tag;
   provide a dedicated optimized Release console build with checked native LTO.
 - Add live L/R waveform and twenty-band spectrum analysis outside the audio

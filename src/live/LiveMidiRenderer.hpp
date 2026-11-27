@@ -14,6 +14,7 @@
 namespace mam::live {
 
 struct LiveMidiStats {
+    ControllerObservation controller;
     LiveInstrument instrument = LiveInstrument::Acid;
     uint64_t callbacks = 0, renderedFrames = 0, messages = 0;
     uint64_t ignoredMessages = 0, notesStarted = 0, panics = 0, faults = 0;
@@ -124,13 +125,14 @@ private:
     std::atomic<uint64_t> callbacks_{0}, renderedFrames_{0}, messages_{0};
     std::atomic<uint64_t> ignoredMessages_{0}, notesStarted_{0}, panics_{0}, faults_{0};
     std::atomic<uint64_t> duplicateNoteOns_{0}, noteOffs_{0}, unmatchedNoteOffs_{0};
-    std::atomic<uint32_t> voiceState_{0};
+    ControllerObservation observation_; // Audio thread only.
+    ControllerObservationBuffer observedBlocks_;
+    int lastAcidPitch_ = -1; // Carries the release pitch after its input gate closes.
     std::atomic<float> peak_{0};
     std::atomic<float> meter_{0};
     std::array<std::atomic<uint64_t>, liveParameterCount> parameterRequests_{};
     // Per-parameter applied target + consumed command revision in one word.
     std::array<std::atomic<uint64_t>, liveParameterCount> publishedControls_{};
-    std::atomic<uint64_t> stolenVoices_{0};
     std::atomic<bool> panicRequested_{false};
     std::atomic<uint64_t> panicDiscardedMessages_{0};
 };

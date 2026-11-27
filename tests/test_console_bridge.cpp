@@ -30,6 +30,14 @@ TEST_CASE("console bridge creation and metadata never activate hardware") {
     const auto initial = takeJson(mam_console_snapshot_json(console.get()));
     CHECK(initial.at("state") == "idle");
     CHECK(initial.at("audio_started") == false);
+    const auto& observation = initial.at("renderer").at("controller");
+    CHECK(observation.at("keys").empty());
+    CHECK(observation.at("voices").empty());
+    CHECK(observation.at("events").empty());
+    CHECK(observation.at("evicted") == 0);
+    CHECK(observation.at("bend").is_null());
+    REQUIRE(observation.at("cc").size() == 128);
+    CHECK(observation.at("cc").at(1).is_null());
     CHECK(initial.at("renderer").at("active_note") == -1);
     CHECK(initial.at("renderer").at("active_voices") == 0);
     CHECK(initial.at("renderer").at("stolen_voices") == 0);

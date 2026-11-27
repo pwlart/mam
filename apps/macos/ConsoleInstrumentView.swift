@@ -3,6 +3,7 @@ import SwiftUI
 struct ConsoleInstrumentView: View {
     @ObservedObject var model: ConsoleModel
 
+    @ObservedObject var navigation: ConsoleNavigation
     let performance: Bool
 
     private var controlParameters: [ParameterDescriptor] {
@@ -31,7 +32,7 @@ struct ConsoleInstrumentView: View {
                 }
                 Text(model.instrument == .acid ? "Monophonic bass and leads. Instrument and sound choices apply while stopped." : "Eight independent voices for chords and sustained textures. Instrument and sound choices apply while stopped.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if performance { ConsoleNoteReadout(model: model) }
+                if performance { ConsoleObservedKeyboard(model: model, rangeIndex: $navigation.keyboardRange) }
                 if !performance, let waveform = model.visibleParameters.first(where: { !$0.choices.isEmpty }) {
                     HStack {
                         Text(waveform.name).font(.system(size: 12, weight: .medium))
@@ -95,37 +96,5 @@ struct ConsoleParameterControl: View {
             .disabled(!model.canEditSound)
             .onDisappear { model.setEditing(parameter.id, active: false) }
         }
-    }
-}
-
-private struct ConsoleNoteReadout: View {
-    @ObservedObject var model: ConsoleModel
-
-    private var noteName: String {
-        let note = model.snapshot.renderer.activeNote
-        guard model.snapshot.state == .running, (0...127).contains(note) else { return "—" }
-        let names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
-        return names[note % 12] + String(note / 12 - 1)
-    }
-
-    var body: some View {
-        let running = model.snapshot.state == .running
-        let voice = model.snapshot.renderer
-        HStack(spacing: 24) {
-            reading("Active note", noteName)
-            reading("Sounding voices", String(running ? voice.activeVoices : 0) + " / " + String(model.selectedInstrument?.voices ?? 1))
-            reading("Sustain", running && voice.sustain ? "On" : "Off")
-        }
-        .padding(16)
-        .background(ConsoleStyle.background, in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func reading(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title.monospacedDigit()).foregroundStyle(ConsoleStyle.blue)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }

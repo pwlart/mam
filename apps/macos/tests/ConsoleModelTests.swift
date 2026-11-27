@@ -58,6 +58,28 @@ struct ConsoleModelTests {
             print("PASS \(name)")
         }
 
+        try test("controller telemetry keeps unknown CC distinct from zero and accepts older snapshots") {
+            let readings: [String: Any] = [
+                "keys": [["note": 60, "velocity": 93, "sustained": true]],
+                "voices": [["note": 64, "releasing": true]], "bend": 8192,
+                "cc": [0 as Any] + Array(repeating: NSNull() as Any, count: 127),
+                "events": [["status": 144, "data1": 60, "data2": 0]], "evicted": 25
+            ]
+            func decode(_ payload: [String: Any]) throws -> VoiceSnapshot {
+                let data = try JSONSerialization.data(withJSONObject: payload)
+                return try JSONDecoder().decode(VoiceSnapshot.self, from: data)
+            }
+            let current = try decode(["controller": readings])
+            guard let frame = current.controller else { throw TestFailure(message: "Lost controller snapshot") }
+            try expect(frame.cc[0] == 0 && frame.cc[1] == nil && frame.bend == 8192, "Unknown and zero collapsed")
+            try expect(frame.keys.first?.sustained == true && frame.voices.first?.releasing == true, "Lost note states")
+            try expect(frame.events.first?.summary == "Note off  C4", "Zero velocity did not display as release")
+            let bad = try decode(["controller": readings.merging(["cc": [128]]) { _, next in next }, "active_note": 42])
+            let old = try decode(["held_keys": 3])
+            try expect(bad.controller == nil && bad.activeNote == 42 && old.controller == nil && old.heldKeys == 3,
+                       "Optional telemetry interfered with base status")
+        }
+
         try test("initial selection uses current default audio and sole MIDI input") {
             let devices = try inventory()
             var selected = DeviceSelection()

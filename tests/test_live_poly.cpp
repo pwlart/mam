@@ -249,3 +249,122 @@ TEST_CASE("live poly controls and coherent voice snapshots tolerate concurrent o
     render(renderer, block);
     CHECK(silent(block));
 }
+
+TEST_CASE("controller observation distinguishes a stolen held pitch from its allocated Poly voice") {
+    LiveMidiRenderer renderer(48000, 256, 1, -18, {}, LiveInstrument::Poly);
+    Block block{};
+    for (uint8_t n = 60; n < 69; ++n) send(renderer, {0x90, n, n});
+    render(renderer, block);
+    auto f = renderer.stats().controller;
+    CHECK(f.heldKeys == 9);
+    CHECK(f.activeVoices == 8);
+    CHECK(f.stolenVoices == 1);
+    for (uint8_t n = 60; n < 69; ++n) {
+        CHECK(f.keys[n].velocity == n);
+        CHECK_FALSE(f.keys[n].sustained);
+        CHECK(std::count_if(f.voices.begin(), f.voices.end(), [n](auto v) { return v.note == n; }) == (n == 60 ? 0 : 1));
+    }
+    send(renderer, {0xb0, 64, 127, 0x90, 64, 0});
+    render(renderer, block);
+    f = renderer.stats().controller;
+    CHECK(f.keys[64].sustained);
+    CHECK(f.keys[64].velocity == 64);
+    send(renderer, {0xb0, 64, 0});
+    render(renderer, block);
+    f = renderer.stats().controller;
+    CHECK(f.keys[64].velocity == 0);
+    CHECK(std::count_if(f.voices.begin(), f.voices.end(), [](auto v) { return v.note == 64 && v.releasing; }) == 1);
+    renderer.requestPanic();
+    render(renderer, block);
+    f = renderer.stats().controller;
+    CHECK(f.heldKeys + f.sustainedKeys + f.activeVoices == 0);
+    CHECK(std::all_of(f.voices.begin(), f.voices.end(), [](auto v) { return v.note < 0; }));
+}
+
+TEST_CASE("controller observation preserves last raw CC and bend and counts only admitted channel events") {
+    using Frame = mam::live::ControllerObservation;
+    LiveMidiRenderer renderer(48000, 256, 2, -18);
+    Block block{};
+    CHECK(renderer.stats().controller.cc[74] == Frame::unknownCC);
+    send(renderer, {0xb0, 74, 99, 0xe0, 1, 2, 0xf8, 0xb1, 74, 0, 0xe1, 0, 64, 0xb1, 17, 21});
+    render(renderer, block);
+    auto f = renderer.stats().controller;
+    CHECK(f.cc[74] == 0);
+    CHECK(f.cc[17] == 21);
+    CHECK(f.bend == 8192);
+    CHECK(f.eventCount == 3);
+    send(renderer, {0xb1, 121, 0, 0xe1, 127, 127});
+    render(renderer, block);
+    f = renderer.stats().controller;
+    CHECK(f.bend == 16383);
+    CHECK(f.cc[17] == 21);
+    CHECK(f.cc[121] == 0);
+    for (uint8_t i = 0; i < 96; ++i) send(renderer, {0xb1, 21, i});
+    render(renderer, block);
+    f = renderer.stats().controller;
+    REQUIRE(f.eventCount == 101);
+    for (size_t i = 0; i < f.recent.size(); ++i) {
+        auto e = f.recent[(f.eventCount - f.recent.size() + i) % f.recent.size()];
+        CHECK(e.status == 0xb1);
+        CHECK(e.data1 == 21);
+        CHECK(e.data2 == 80 + i);
+    }
+    CHECK(renderer.stats().droppedMessages == 0);
+}
+
+TEST_CASE("Acid input observation follows priority, retriggers, release tails and panic discard") {
+    LiveMidiRenderer renderer(48000, 256, 1, -18);
+    Block block{};
+    send(renderer, {0x90, 36, 33, 0x90, 48, 75, 0x90, 48, 100});
+    render(renderer, block);
+    auto f = renderer.stats().controller;
+    CHECK(f.heldKeys == 2);
+    CHECK(f.keys[48].velocity == 100);
+    CHECK(f.voices[0].note == 48);
+    send(renderer, {0x80, 48, 0});
+    render(renderer, block);
+    CHECK(renderer.stats().controller.voices[0].note == 36);
+    send(renderer, {0xb0, 123, 0});
+    render(renderer, block);
+    f = renderer.stats().controller;
+    CHECK(f.keys[36].velocity == 0);
+    CHECK(f.voices[0].note == 36);
+    CHECK(f.voices[0].releasing);
+    render(renderer, block, 12);
+    CHECK(renderer.stats().controller.voices[0].note == -1);
+    send(renderer, {0x90, 12, 115});
+    renderer.requestPanic();
+    render(renderer, block);
+    CHECK(renderer.stats().controller.eventCount == 5);
+    CHECK(renderer.stats().controller.keys[12].velocity == 0);
+}
+
+TEST_CASE("controller display readers see coherent complete blocks under concurrent publication") {
+    mam::live::ControllerObservationBuffer buffer;
+    std::atomic<bool> done{false}, coherent{true};
+    std::atomic<unsigned> ready{0};
+    auto read = [&] {
+        ++ready;
+        uint64_t previous = 0;
+        do {
+            auto f = buffer.read();
+            if (f.eventCount < previous || (f.eventCount && (f.bend != static_cast<int>(f.eventCount % 16384) ||
+                f.keys[0].velocity != f.eventCount % 128 || f.keys[127].velocity != f.keys[0].velocity))) coherent = false;
+            previous = f.eventCount;
+        } while (!done.load());
+    };
+    std::thread first(read), second(read);
+    while (ready.load() != 2) std::this_thread::yield();
+    mam::live::ControllerObservation f;
+    for (uint64_t count = 1; count <= 20000; ++count) {
+        f.eventCount = count;
+        f.bend = static_cast<int>(count % 16384);
+        f.keys[0].velocity = f.keys[127].velocity = static_cast<uint8_t>(count % 128);
+        buffer.publish(f);
+    }
+    done = true;
+    first.join();
+    second.join();
+    CHECK(coherent.load());
+    CHECK(buffer.read().eventCount == 20000);
+}

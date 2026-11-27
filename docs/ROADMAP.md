@@ -179,8 +179,8 @@ analysis. The live parameter subset has shared native metadata; this does not
 close the wider graph-schema or realtime coverage items.
 
 1. Review the new performance workspaces and inspector with a keyboard.
-   The standalone build and view extraction are complete. Add accurate
-   read-only controller telemetry/HUD before interactive virtual notes. The
+   The standalone build, view extraction and read-only monitor are implemented.
+   Compare notes, sustain, stolen voices and CC values with a physical controller. The
    detailed plan defines independent implementation and acceptance steps.
    Alongside this work, continue chord, repeated-note, release, sustain,
    ninth-note and repeated-session coverage; the broad current confirmation

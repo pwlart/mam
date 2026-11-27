@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ControllerObservation.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,7 @@ public:
     void panic() noexcept;
     float process() noexcept;
 
+    std::array<VoicePitch, capacity> voicePitches() const noexcept;
     uint32_t activeVoices() const noexcept;
     uint64_t stolenVoices() const noexcept;
     // Newest held or pedal-sustained pitch. Release tails alone report -1.

@@ -294,6 +294,14 @@ float PolySynth::process() noexcept {
     return sum * 0.25f; // Fixed scaling: releasing one voice cannot pump another.
 }
 
+std::array<VoicePitch, PolySynth::capacity> PolySynth::voicePitches() const noexcept {
+    std::array<VoicePitch, capacity> result{};
+    for (size_t i = 0; i < capacity; ++i)
+        if (voices_[i].stage != Stage::Idle)
+            result[i] = {voices_[i].note, voices_[i].stage == Stage::Release};
+    return result;
+}
+
 uint32_t PolySynth::activeVoices() const noexcept {
     uint32_t count = 0;
     for (const auto& voice : voices_) if (voice.stage != Stage::Idle || voice.tailRemaining > 0) ++count;

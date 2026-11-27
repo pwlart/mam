@@ -65,6 +65,11 @@ final class ConsoleModel: ObservableObject {
         self.selection = preferences.loadSelection()
     }
 
+    var liveController: ControllerReadings? {
+        guard snapshot.state == .running, !pendingStart, !terminating else { return nil }
+        return snapshot.renderer.controller
+    }
+
     var active: Bool { snapshot.state.active || pendingStart || terminating }
     var canStart: Bool {
         !active && !refreshing && snapshot.restartAllowed && (1...16).contains(channel) &&

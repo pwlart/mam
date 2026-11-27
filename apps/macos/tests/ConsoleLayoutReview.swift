@@ -56,6 +56,22 @@ struct ConsoleLayoutReview {
         live.renderer.notesStarted = 3
         live.renderer.meterLeft = 0.25
         live.renderer.meterRight = 0.125
+        var observed = ControllerReadings()
+        observed.keys = [.init(note: 48, velocity: 88, sustained: false),
+                         .init(note: 60, velocity: 100, sustained: false),
+                         .init(note: 64, velocity: 72, sustained: true)]
+        observed.voices = [.init(note: 60, releasing: false), .init(note: 64, releasing: false),
+                           .init(note: 67, releasing: true)]
+        observed.cc[1] = 0
+        observed.cc[64] = 127
+        observed.cc[71] = 48
+        observed.cc[74] = 92
+        observed.bend = 9216
+        observed.events = [.init(status: 176, data1: 71, data2: 48), .init(status: 176, data1: 74, data2: 92)]
+        live.renderer.sustain = true
+        live.renderer.heldKeys = 2
+        live.renderer.sustainedKeys = 1
+        live.renderer.controller = observed
         live.capture = history
         try backend.deliverSnapshot(live)
         try await until("running fixture") { model.snapshot.state == .running }
@@ -70,6 +86,10 @@ struct ConsoleLayoutReview {
         for index in signal.bands.indices { signal.bands[index].dbfs = -14 - Float(abs(index - 7)) * 4 }
         try backend.deliverVisualization(.success(signal))
         try await until("fixture display") { model.visualization.available }
+        navigation.show(.midi)
+        try snapshot("controller-wide", normal)
+        navigation.ccHalf = 1
+        try snapshot("controller-bank-two", narrow)
         navigation.show(.sound)
         try snapshot("sound-running", normal)
         model.setVisualizationHeld(true)
@@ -86,9 +106,11 @@ struct ConsoleLayoutReview {
         try backend.deliverSnapshot(.failed, restartAllowed: false, error: "MIDI source disconnected. Reconnect and refresh.")
         try await until("fixture failure") { model.snapshot.state == .failed }
         navigation.show(.midi)
+        try require(model.liveController == nil, "Failed session retained live keyboard input")
+        navigation.midiPage = .connections
         try snapshot("midi-failed-large-text", normal, textSize: .accessibility2)
         try await checkMountedSession()
-        print("Seven device-free workspace layouts rendered. Mounted session navigation passed.")
+        print("Nine device-free workspace layouts rendered. Mounted session navigation passed.")
     }
 
     @MainActor private static func checkMountedSession() async throws {

@@ -94,6 +94,25 @@ A missing saved device remains unavailable. Do not silently switch to another
 output. Changing a device/rate/buffer/layout while running fails the session;
 automatic reconnection is future work.
 
+## Controller input observation
+
+The renderer observes complete messages on its selected channel and system
+reset in the existing MIDI consumer. Each published block carries input gates
+and velocities, sustain, eight voice slots with release flags, 128 last-received
+CC values, raw 14-bit bend and a rolling sixteen-message history. An unseen
+CC or bend is represented as null at the bridge. Panic clears playing state.
+Raw CC and bend continue to describe the last input received during the session.
+Voice pitches identify assigned notes, including release envelopes. Poly's
+short steal fade has no separate assigned voice slot.
+
+A fixed three-slot buffer gives the audio writer and control reader exclusive
+slots. The writer publishes once by atomic exchange. Concurrent control
+readers serialize with each other while acquiring a complete frame. Formatting
+JSON and drawing the keys run outside the audio callback. The UI reads the
+latest frame and counts displaced display events independently of MIDI inbox
+loss. Transport and existing aggregate readings remain available when an older
+backend omits the optional controller frame.
+
 ## Recent-output capture and build identity
 
 GUI sessions allocate twelve seconds of stereo history before activation and

@@ -5,6 +5,7 @@
 #include "live/LiveSessionController.hpp"
 #include "live/LiveCaptureExport.hpp"
 #include "tools/CoreBuildInfo.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,29 @@ char* copyJson(const Json& value) {
     auto* result = static_cast<char*>(std::malloc(text.size() + 1));
     if (result) std::memcpy(result, text.c_str(), text.size() + 1);
     return result;
+}
+
+// Called on the console control queue after the block snapshot has been copied.
+Json controllerJson(const ControllerObservation& frame) {
+    Json keys = Json::array(), voices = Json::array(), cc = Json::array(), events = Json::array();
+    for (size_t note = 0; note < frame.keys.size(); ++note) {
+        const auto& key = frame.keys[note];
+        if (key.velocity != 0)
+            keys.push_back({{"note", note}, {"velocity", key.velocity}, {"sustained", key.sustained}});
+    }
+    for (const auto& voice : frame.voices)
+        if (voice.note >= 0) voices.push_back({{"note", voice.note}, {"releasing", voice.releasing}});
+    for (auto value : frame.cc)
+        cc.push_back(value == ControllerObservation::unknownCC ? Json(nullptr) : Json(value));
+    const auto retained = std::min<uint64_t>(frame.eventCount, frame.recent.size());
+    const auto evicted = frame.eventCount - retained;
+    for (uint64_t offset = 0; offset < retained; ++offset) {
+        const auto& event = frame.recent[(evicted + offset) % frame.recent.size()];
+        events.push_back({{"status", event.status}, {"data1", event.data1}, {"data2", event.data2}});
+    }
+    return {{"keys", std::move(keys)}, {"voices", std::move(voices)}, {"cc", std::move(cc)},
+            {"bend", frame.bend < 0 ? Json(nullptr) : Json(frame.bend)},
+            {"events", std::move(events)}, {"evicted", evicted}};
 }
 
 const char* stateName(LiveSessionState state) noexcept {
@@ -146,7 +170,7 @@ char* mam_console_snapshot_json(MamConsole* console) {
             {"capture", {{"frames", snapshot.captureFrames}, {"total_frames", snapshot.captureTotalFrames},
                 {"sample_rate", snapshot.captureSampleRate}, {"dropped_frames", snapshot.captureDroppedFrames},
                 {"faulted", snapshot.captureFaulted}}},
-            {"renderer", {{"active_note", stats.activeNote}, {"held_keys", stats.heldKeys},
+            {"renderer", {{"controller", controllerJson(stats.controller)}, {"active_note", stats.activeNote}, {"held_keys", stats.heldKeys},
                 {"instrument", static_cast<int>(stats.instrument)}, {"active_voices", stats.activeVoices},
                 {"stolen_voices", stats.stolenVoices}, {"parameter_values", stats.parameterValues},
                 {"gui_parameter_values", stats.guiParameterValues},

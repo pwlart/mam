@@ -4,11 +4,19 @@ enum ConsoleWorkspace: String, CaseIterable {
     case play = "Play", sound = "Sound", midi = "MIDI"
 }
 
+enum MidiWorkspacePage: String, CaseIterable {
+    case monitor = "Monitor", connections = "Connections"
+}
+
 @MainActor
 final class ConsoleNavigation: ObservableObject {
     @Published var workspace = ConsoleWorkspace.play
     @Published var inspecting = false
     @Published var parameterID = 0
+    @Published var midiPage = MidiWorkspacePage.monitor
+    @Published var keyboardRange = 4
+    @Published var ccBank = 4
+    @Published var ccHalf = 0
 
     func show(_ workspace: ConsoleWorkspace) {
         self.workspace = workspace
@@ -55,6 +63,7 @@ struct ConsoleWorkspaceFrame: View {
                     .toggleStyle(.button)
             }
             ConsoleSessionView(model: model) {
+                navigation.midiPage = .connections
                 navigation.show(.midi)
             }
             GeometryReader { area in
@@ -62,7 +71,8 @@ struct ConsoleWorkspaceFrame: View {
                 HStack(alignment: .top, spacing: 12) {
                     if !navigation.inspecting || sideBySide {
                         ScrollView {
-                            workspaceContent.frame(maxWidth: .infinity, alignment: .topLeading)
+                            workspaceContent(compact: area.size.width - (navigation.inspecting && sideBySide ? 378 : 0) < 780)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -87,14 +97,23 @@ struct ConsoleWorkspaceFrame: View {
         .frame(minWidth: 740, minHeight: 660)
     }
 
-    @ViewBuilder private var workspaceContent: some View {
+    @ViewBuilder private func workspaceContent(compact: Bool) -> some View {
         switch navigation.workspace {
-        case .play: ConsoleInstrumentView(model: model, performance: true)
-        case .sound: ConsoleInstrumentView(model: model, performance: false)
+        case .play: ConsoleInstrumentView(model: model, navigation: navigation, performance: true)
+        case .sound: ConsoleInstrumentView(model: model, navigation: navigation, performance: false)
         case .midi:
-            HStack(alignment: .top, spacing: 12) {
-                ConsoleConnectionsView(model: model)
-                ConsoleMappingView(model: model)
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("MIDI view", selection: $navigation.midiPage) {
+                    ForEach(MidiWorkspacePage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                if navigation.midiPage == .monitor {
+                    ConsoleControllerView(model: model, navigation: navigation, compact: compact)
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        ConsoleConnectionsView(model: model)
+                        ConsoleMappingView(model: model)
+                    }
+                }
             }
         }
     }

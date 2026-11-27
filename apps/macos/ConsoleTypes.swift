@@ -144,6 +144,7 @@ enum SessionState: String, Decodable, Sendable {
 }
 
 struct VoiceSnapshot: Decodable, Sendable {
+    var controller: ControllerReadings?
     var activeNote = -1
     var heldKeys = 0
     var sustainedKeys = 0
@@ -168,7 +169,7 @@ struct VoiceSnapshot: Decodable, Sendable {
     var parameterRevisions: [UInt32] = []
     enum CodingKeys: String, CodingKey {
         case activeNote = "active_note", heldKeys = "held_keys", sustainedKeys = "sustained_keys"
-        case sustain, messages, notesStarted = "notes_started", peak, faults
+        case controller, sustain, messages, notesStarted = "notes_started", peak, faults
         case meterLeft = "meter_left", meterRight = "meter_right"
         case droppedMessages = "dropped_messages", droppedInputChunks = "dropped_input_chunks"
         case cutoffHz = "cutoff_hz", resonance, envelopeMod = "envelope_mod", gainDb = "gain_db"
@@ -179,6 +180,11 @@ struct VoiceSnapshot: Decodable, Sendable {
     init() {}
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
+        // Older cores omit this optional display extension. A bad observation
+        // must not prevent Start/Stop state or control receipts from decoding.
+        if let observed = try? box.decode(ControllerReadings.self, forKey: .controller), observed.valid {
+            controller = observed
+        }
         activeNote = try box.decodeIfPresent(Int.self, forKey: .activeNote) ?? -1
         heldKeys = try box.decodeIfPresent(Int.self, forKey: .heldKeys) ?? 0
         sustainedKeys = try box.decodeIfPresent(Int.self, forKey: .sustainedKeys) ?? 0

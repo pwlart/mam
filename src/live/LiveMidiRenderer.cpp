@@ -170,6 +170,7 @@ void LiveMidiRenderer::selectNote(bool retrigger) noexcept {
     if (selected != activeNote_ || retrigger)
         synth_.noteOn(static_cast<float>(selected) + bend_, velocity, 0);
     activeNote_ = selected;
+    lastAcidPitch_ = selected;
     targetAmplitude_ = velocity;
 }
 
@@ -224,11 +225,17 @@ void LiveMidiRenderer::resetControllers() noexcept {
 }
 
 void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
-    if (message.status == 0xff) { panic(); resetControllers(); return; }
+    if (message.status == 0xff) {
+        observation_.observe(message.status, 0, 0);
+        panic();
+        resetControllers();
+        return;
+    }
     if (message.status >= 0xf0 || (message.status & 0x0f) + 1 != channel_) {
         ignoredMessages_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
+    observation_.observe(message.status, message.data1, message.data2);
     const auto kind = message.status & 0xf0;
     if (kind == 0x90 && message.data2 != 0) {
         noteOn(message.data1, message.data2);
@@ -400,24 +407,27 @@ void LiveMidiRenderer::publishVoiceState() noexcept {
         publishedGuiValues_[index].store(guiTargets_[index], std::memory_order_relaxed);
         publishedControls_[index].store(controlPair(parameterTargets_[index], guiRevisions_[index]), std::memory_order_relaxed);
     }
-    uint32_t held = 0, sustained = 0;
-    for (const auto& key : keys_) {
-        if (key.pressed) ++held;
-        if (key.sustained) ++sustained;
+    observation_.heldKeys = observation_.sustainedKeys = 0;
+    for (size_t i = 0; i < keys_.size(); ++i) {
+        const auto& key = keys_[i];
+        observation_.keys[i] = {key.pressed || key.sustained ? key.velocity : uint8_t{0}, key.sustained};
+        if (key.pressed) ++observation_.heldKeys;
+        if (key.sustained) ++observation_.sustainedKeys;
     }
-    const bool amplitudeActive = instrument_ == LiveInstrument::Poly ? poly_.amplitudeActive() : amplitude_ > 0;
-    const uint32_t voices = instrument_ == LiveInstrument::Poly ? poly_.activeVoices() : amplitudeActive ? 1u : 0u;
-    const int note = instrument_ == LiveInstrument::Poly ? poly_.activeNote() : activeNote_;
-    if (instrument_ == LiveInstrument::Poly)
-        stolenVoices_.store(poly_.stolenVoices(), std::memory_order_relaxed);
-    // Eight bits per key count (0..128), eight for note+1 (0..128), two flags,
-    // four bits for sounding/releasing voices (0..8).
-    // One atomic publication keeps these related fields coherent for readers.
-    const uint32_t state = held | (sustained << 8) |
-        (static_cast<uint32_t>(note + 1) << 16) |
-        (static_cast<uint32_t>(sustain_) << 24) |
-        (static_cast<uint32_t>(amplitudeActive) << 25) | (voices << 26);
-    voiceState_.store(state, std::memory_order_relaxed);
+    observation_.sustain = sustain_;
+    if (instrument_ == LiveInstrument::Poly) {
+        observation_.voices = poly_.voicePitches();
+        observation_.activeVoices = poly_.activeVoices();
+        observation_.activeNote = poly_.activeNote();
+        observation_.amplitudeActive = poly_.amplitudeActive();
+        observation_.stolenVoices = poly_.stolenVoices();
+    } else {
+        observation_.amplitudeActive = amplitude_ > 0;
+        observation_.activeVoices = observation_.amplitudeActive ? 1u : 0u;
+        observation_.activeNote = activeNote_;
+        observation_.voices[0] = observation_.amplitudeActive ? VoicePitch{lastAcidPitch_, activeNote_ < 0} : VoicePitch{};
+    }
+    observedBlocks_.publish(observation_);
 }
 
 LiveMidiStats LiveMidiRenderer::stats() const noexcept {
@@ -450,16 +460,16 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.resonance = result.parameterValues[static_cast<size_t>(LiveParameter::Resonance)];
     result.envelopeMod = result.parameterValues[static_cast<size_t>(LiveParameter::EnvelopeMod)];
     result.gainDb = result.parameterValues[static_cast<size_t>(LiveParameter::GainDb)];
-    result.stolenVoices = stolenVoices_.load(std::memory_order_relaxed);
     result.panicDiscardedMessages = panicDiscardedMessages_.load(std::memory_order_relaxed);
     result.stopped = stopped_.load(std::memory_order_acquire);
-    const auto state = voiceState_.load(std::memory_order_relaxed);
-    result.heldKeys = state & 0xff;
-    result.sustainedKeys = (state >> 8) & 0xff;
-    result.activeNote = static_cast<int>((state >> 16) & 0xff) - 1;
-    result.sustain = (state & (1u << 24)) != 0;
-    result.amplitudeActive = (state & (1u << 25)) != 0;
-    result.activeVoices = (state >> 26) & 0x0f;
+    result.controller = observedBlocks_.read();
+    result.heldKeys = result.controller.heldKeys;
+    result.sustainedKeys = result.controller.sustainedKeys;
+    result.activeNote = result.controller.activeNote;
+    result.sustain = result.controller.sustain;
+    result.amplitudeActive = result.controller.amplitudeActive;
+    result.activeVoices = result.controller.activeVoices;
+    result.stolenVoices = result.controller.stolenVoices;
     return result;
 }
 

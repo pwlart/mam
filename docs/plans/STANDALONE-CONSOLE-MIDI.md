@@ -4,9 +4,9 @@
 
 The maintainer confirmed that the current console works and requested a plan
 for repository independence, more useful screen space and an Xboard-inspired
-interface for receiving and generating MIDI. This document proposes the next
-implementation sequence. It does not claim that the new layout, controller HUD,
-MIDI Learn or MIDI output exists. The current app and its sound remain unchanged.
+interface for receiving and generating MIDI. This document records the implementation sequence at that baseline. The workspace
+layout and read-only controller display now have local review candidates.
+[Current status](../../HANDOVER.md) covers verification and pending hardware review.
 
 ## Direction and ownership
 

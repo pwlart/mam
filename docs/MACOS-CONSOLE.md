@@ -64,9 +64,9 @@ separate compatibility check.
 
 | Workspace | Controls |
 | --- | --- |
-| Play | Acid or Poly, factory sounds, active note, sounding voice count, sustain, cutoff, resonance and envelope amount |
+| Play | Acid or Poly, factory sounds, 25-key input viewport, voice pitches, sustain, cutoff, resonance and envelope amount |
 | Sound | Full instrument editor, Poly envelope stages, waveform, load and save |
-| MIDI | Output and input selectors, refresh, channel and the existing cutoff/resonance/envelope CC routes |
+| MIDI | Monitor with CC banks and recent messages. Connections with output, input, channel and three CC routes |
 | Inspector | Per-control range, requested value, pending receipt and core target, loss counters, audio format and full copyable build records |
 
 The session bar shows the current sound, routing, state, Start/Stop/Panic,
@@ -100,6 +100,22 @@ range. Select Hold to inspect one frame. The retained capture has its own clock.
 Changing the instrument resets its sound controls to the native defaults.
 Choose a factory sound or load a saved preset afterward to restore a particular
 sound. Factory sounds preserve your channel and CC assignments.
+
+## Read the controller
+
+In **MIDI → Monitor**, move a knob and look under **Recent MIDI input** for
+its CC number. Select the bank containing that number to see its raw 0–127
+value. Wide windows show sixteen CCs and narrow windows show eight at a
+time. A dash means that the selected channel has yet to receive that value.
+Pitch bend displays its signed displacement from center. Recent input retains
+sixteen messages, newest first, and counts older entries displaced from the list.
+
+Play a chord with Poly. Keys marked **H** are held and **S** marks a released
+key retained by the pedal. The text gives the pitch and note-on velocity.
+The arrows move the 25-key viewport through the MIDI range. The text covers
+keys outside the viewport too. Release the pedal and watch the voice pitches
+during their release. Hold nine distinct pitches to compare nine held keys
+with eight assigned voices. The input and voice displays also appear in Play.
 
 ## Shape the sound
 
