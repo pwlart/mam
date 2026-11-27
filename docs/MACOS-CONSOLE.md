@@ -22,6 +22,21 @@ open "build/console/MAM Console.app"
 ```
 
 Alternatively, `bash tools/build_console.sh --open` builds and opens the app.
+
+For a dedicated local Release build:
+
+```sh
+bash tools/build_console.sh --release
+open "build/console-release/MAM Console.app"
+```
+
+Quit the other Console before opening this build. Release uses a separate
+`build/console-native-release` core with CMake Release and checked native LTO,
+plus Swift `-O -whole-module-optimization`. Both component identities report
+Release; LTO is reported by the native core only. No sanitizer is enabled.
+The existing default build remains optimized Swift with a RelWithDebInfo core.
+An explicit `--output-dir` overrides either mode's default app destination.
+These bundles are signed locally for testing, not notarized distribution builds.
 Quit an existing copy before rebuilding it; do not replace the app during a
 playing session.
 To build beside an existing app, use
