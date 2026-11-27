@@ -14,6 +14,22 @@ The executable carries the build identity it had when tested.
 | [Plans](README.md) | Roadmap and each MAM implementation plan |
 | [Handover](../HANDOVER.md), [decisions](../decisions/README.md), [verification](../verification/README.md) | Current pickup, rationale and scoped evidence |
 
+## Work from a separate directory
+
+From a MAM checkout, choose an unused sibling directory on your Mac:
+
+```sh
+bash tools/standalone_checkout.sh "$HOME/Music/mam"
+```
+
+The [checkout helper](../../tools/standalone_checkout.sh) copies committed
+branches and tags into an independent Git object store, restores the hosting
+remote when the source has one, and prepares the selected release there.
+It preserves repository-local author name and email when configured. The
+original checkout and its historical builds remain available to its existing
+consumers. New MAM development can start in the new directory. Local edits,
+other generated builds and untracked files belong to their original checkout.
+
 ## Migration and verification
 
 1. Inventory existing plans, contracts, named apps and consuming launchers.

@@ -83,6 +83,9 @@ fresh-directory check. Build one console at a time because candidate bundles
 use shared native build directories. Failed candidate directories are retained
 for diagnosis rather than silently reused or removed.
 
+To create a separate working checkout and prepare its latest app in one step,
+use the [standalone checkout instructions](plans/REPOSITORY-STRUCTURE.md#work-from-a-separate-directory).
+
 ## Additional Finder commands
 
 These commands live in `launch/`. Their original root filenames forward arguments
