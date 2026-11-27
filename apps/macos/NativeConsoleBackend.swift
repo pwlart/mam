@@ -1,9 +1,19 @@
 import Foundation
 
+// This detached object is transferred exactly once to the export queue.
+private final class DetachedCapture: @unchecked Sendable {
+    let handle: OpaquePointer
+    init(_ handle: OpaquePointer) { self.handle = handle }
+    deinit { mam_capture_destroy(handle) }
+}
+
 // All pointer ownership and C calls are confined to this serial queue. The
 // unchecked Sendable annotation applies to the wrapper, never to a DSP object.
 final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     private let queue = DispatchQueue(label: "art.pwl.mam.console.control", qos: .userInitiated)
+    private let exportQueue = DispatchQueue(label: "art.pwl.mam.console.export", qos: .utility)
+    private let exports = DispatchGroup()
+    private var exportBusy = false
     private var handle: OpaquePointer?
     private var closed = false
 
@@ -13,7 +23,12 @@ final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         guard let pointer else { return .failure(ConsoleFailure(message: "The engine returned no response.")) }
         defer { mam_console_free_string(pointer) }
         do {
-            let value = try JSONDecoder().decode(T.self, from: Data(String(cString: pointer).utf8))
+            let data = Data(String(cString: pointer).utf8)
+            if let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               response["status"] as? String == "error" {
+                return .failure(ConsoleFailure(message: response["error"] as? String ?? "The engine operation failed."))
+            }
+            let value = try JSONDecoder().decode(T.self, from: data)
             return .success(value)
         } catch {
             return .failure(ConsoleFailure(message: "The engine response could not be read: \(error.localizedDescription)"))
@@ -69,6 +84,15 @@ final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
             completion(mam_console_set_parameter(handle, parameterID, value) != 0)
         }
     }
+    func setParameterTracked(_ id: Int, value: Float, completion: @escaping @Sendable (UInt32?) -> Void) {
+        queue.async {
+            guard !self.closed, let handle = self.handle, let parameterID = Int32(exactly: id) else {
+                completion(nil); return
+            }
+            let token = mam_console_set_parameter_tracked(handle, parameterID, value)
+            completion(token == 0 ? nil : token)
+        }
+    }
     func shutdown(_ completion: @escaping @Sendable () -> Void) {
         queue.async {
             if !self.closed {
@@ -79,7 +103,58 @@ final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
                     self.handle = nil
                 }
             }
-            completion()
+            self.exports.notify(queue: self.queue, execute: completion)
+        }
+    }
+
+    func prepareCapture(_ request: CapturePreparationRequest,
+                        completion: @escaping @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {
+        queue.async {
+            guard !self.closed, !self.exportBusy, let handle = self.handle else {
+                completion(.failure(ConsoleFailure(message: "Capture is unavailable or an export is already running.")))
+                return
+            }
+            do {
+                let context = String(decoding: try request.contextData(), as: UTF8.self)
+                guard let pointer = context.withCString({ mam_console_capture(handle, $0) }) else {
+                    completion(.failure(ConsoleFailure(message: "The recent audio could not be copied.")))
+                    return
+                }
+                let captured = DetachedCapture(pointer)
+                if let error = mam_capture_error(pointer) {
+                    completion(.failure(ConsoleFailure(message: String(cString: error))))
+                    return
+                }
+                // Own immutable PCM before showing any destination dialog.
+                completion(.success(PreparedCapture(write: { path, reply in
+                    self.writeCapture(captured, path: path, completion: reply)
+                })))
+            } catch {
+                completion(.failure(ConsoleFailure(message: "Capture context could not be prepared: \(error.localizedDescription)")))
+            }
+        }
+    }
+
+    private func writeCapture(_ captured: DetachedCapture, path: String,
+                              completion: @escaping @Sendable (Result<CaptureExportResult, ConsoleFailure>) -> Void) {
+        queue.async {
+            guard !self.closed, !self.exportBusy else {
+                completion(.failure(ConsoleFailure(message: "Capture export is unavailable or already running.")))
+                return
+            }
+            self.exportBusy = true
+            self.exports.enter()
+            self.exportQueue.async {
+                // No session/engine handle is used on this disk-I/O queue.
+                let result: Result<CaptureExportResult, ConsoleFailure> = path.withCString {
+                    self.decode(mam_capture_export(captured.handle, $0), as: CaptureExportResult.self)
+                }
+                self.queue.async {
+                    self.exportBusy = false
+                    completion(result)
+                    self.exports.leave()
+                }
+            }
         }
     }
 }

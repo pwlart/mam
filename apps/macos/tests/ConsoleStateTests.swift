@@ -57,13 +57,24 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     private var snapshots: [SnapshotReply] = []
     private var inventories: [InventoryReply] = []
     private var holdInventories = false
+    private var holdParameterReplies = false
+    private var parameterReplies: [@Sendable (UInt32?) -> Void] = []
     private var shutdowns: [@Sendable () -> Void] = []
     private var eventLog: [String] = []
     private var snapshotsRequested = 0
     private var stopsRequested = 0
     private var parameterRequests: [(Int, Float)] = []
+    private var preparationRequests: [CapturePreparationRequest] = []
+    private var preparationReplies: [@Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void] = []
+    private var writtenCaptures: [(String, UInt64)] = []
+    private var exportReplies: [@Sendable (Result<CaptureExportResult, ConsoleFailure>) -> Void] = []
 
-    init() throws { devices = try fixtureInventory(); definitions = fixtureParameters() }
+    init() throws {
+        devices = try fixtureInventory()
+        var catalog = fixtureParameters()
+        catalog.coreBuild = BuildIdentity(version: "0.1.0", gitRevision: "fixture-core-revision", gitDirty: false)
+        definitions = catalog
+    }
     private func locked<T>(_ operation: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -78,6 +89,10 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     var events: [String] { locked { eventLog } }
     var pendingInventories: Int { locked { inventories.count } }
     func holdInventory() { locked { holdInventories = true } }
+    func holdControls() { locked { holdParameterReplies = true } }
+    var pendingControls: Int { locked { parameterReplies.count } }
+    var captureRequests: [CapturePreparationRequest] { locked { preparationRequests } }
+    var captureWrites: [(String, UInt64)] { locked { writtenCaptures } }
 
     func inventory(_ completion: @escaping InventoryReply) {
         let immediate = locked {
@@ -98,11 +113,34 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     func stop() { locked { stopsRequested += 1; eventLog.append("stop") } }
     func panic() { locked { eventLog.append("panic") } }
     func setParameter(_ id: Int, value: Float, completion: @escaping @Sendable (Bool) -> Void) {
-        locked { parameterRequests.append((id, value)) }
-        completion(true)
+        setParameterTracked(id, value: value) { completion($0 != nil) }
+    }
+    func setParameterTracked(_ id: Int, value: Float, completion: @escaping @Sendable (UInt32?) -> Void) {
+        let immediate = locked {
+            parameterRequests.append((id, value))
+            if holdParameterReplies { parameterReplies.append(completion); return false }
+            return true
+        }
+        if immediate { completion(0) }
     }
     func shutdown(_ completion: @escaping @Sendable () -> Void) {
         locked { shutdowns.append(completion); eventLog.append("shutdown") }
+    }
+    func prepareCapture(_ request: CapturePreparationRequest, completion: @escaping @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {
+        locked { preparationRequests.append(request); preparationReplies.append(completion) }
+    }
+    func finishPreparation(frames: UInt64 = 480) throws {
+        let reply = locked { preparationReplies.isEmpty ? nil : preparationReplies.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending capture preparation") }
+        reply(.success(PreparedCapture { [weak self] path, completion in
+            guard let self else { return }
+            self.locked { self.writtenCaptures.append((path, frames)); self.exportReplies.append(completion) }
+        }))
+    }
+    func failPreparation(_ message: String) throws {
+        let reply = locked { preparationReplies.isEmpty ? nil : preparationReplies.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending capture preparation") }
+        reply(.failure(ConsoleFailure(message: message)))
     }
 
     func acknowledgeStart(_ accepted: Bool) throws {
@@ -110,7 +148,22 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         guard let reply else { throw StateTestFailure(message: "No pending Start to acknowledge") }
         reply(accepted)
     }
-    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true, error: String = "", instrument: ConsoleInstrument = .acid, values: [Float] = []) throws {
+    func acknowledgeControl(_ accepted: Bool) throws {
+        try acknowledgeTrackedControl(accepted ? 0 : nil)
+    }
+    func acknowledgeTrackedControl(_ token: UInt32?) throws {
+        let reply = locked { parameterReplies.isEmpty ? nil : parameterReplies.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending control to acknowledge") }
+        reply(token)
+    }
+    func finishExport(_ result: Result<CaptureExportResult, ConsoleFailure>) throws {
+        let reply = locked { exportReplies.isEmpty ? nil : exportReplies.removeFirst() }
+        guard let reply else { throw StateTestFailure(message: "No pending capture export") }
+        reply(result)
+    }
+    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true, error: String = "", instrument: ConsoleInstrument = .acid,
+                         values: [Float] = [], guiValues: [Float?] = [], messages: UInt64 = 0,
+                         capture: CaptureStatus = CaptureStatus(), parameterRevisions: [UInt32] = []) throws {
         let reply = locked { snapshots.isEmpty ? nil : snapshots.removeFirst() }
         guard let reply else { throw StateTestFailure(message: "No pending snapshot to deliver") }
         var snapshot = EngineSnapshot()
@@ -120,6 +173,10 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         snapshot.error = error
         snapshot.renderer.instrument = instrument
         snapshot.renderer.parameterValues = values
+        snapshot.renderer.guiParameterValues = guiValues
+        snapshot.renderer.messages = messages
+        snapshot.renderer.parameterRevisions = parameterRevisions
+        snapshot.capture = capture
         reply(.success(snapshot))
     }
     func deliverInventory(_ result: Result<ConsoleInventory, ConsoleFailure>) throws {
@@ -153,7 +210,32 @@ private func readyModel() async throws -> (ConsoleModel, FakeConsoleBackend) {
 }
 
 @MainActor
+private func runningModel() async throws -> (ConsoleModel, FakeConsoleBackend) {
+    let (model, backend) = try await readyModel()
+    model.start()
+    try backend.acknowledgeStart(true)
+    try await until("running fixture status requested") { backend.pendingSnapshots == 1 }
+    try backend.deliverSnapshot(.running, values: model.parameters.map { $0.defaultValue })
+    try await until("running fixture status applied") { model.snapshot.state == .running }
+    return (model, backend)
+}
+
+@MainActor
 private final class CompletionFlag { var finished = false }
+
+@MainActor
+private final class CaptureResultProbe {
+    var prepared: PreparedCapture?
+    var failure: String?
+    var completed = false
+    func receive(_ result: Result<PreparedCapture, ConsoleFailure>) {
+        switch result {
+        case .success(let capture): prepared = capture
+        case .failure(let error): failure = error.message
+        }
+        completed = true
+    }
+}
 
 @main
 struct ConsoleStateTests {
@@ -311,6 +393,286 @@ struct ConsoleStateTests {
             model.poll()
             try require(backend.controlRequests.count == 1 && backend.controlRequests[0].0 == 4 && backend.controlRequests[0].1 == 3, "Poly waveform command missing")
             try backend.deliverSnapshot(.running, instrument: .poly)
+        }
+        try await test("live changes dispatch without waiting for the status polling task") {
+            let (model, backend) = try await readyModel()
+            model.start()
+            try backend.acknowledgeStart(true)
+            try await until("running status requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running)
+            try await until("running status consumed") { model.snapshot.state == .running }
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            model.setParameter(cutoff, value: 3200)
+            try require(backend.controlRequests.count == 1 && backend.controlRequests[0].1 == 3200,
+                "Live parameter waits for an unrelated status poll instead of reaching the backend")
+        }
+        try await test("accepted controls resist stale telemetry until renderer consumption is observed") {
+            let (model, backend) = try await runningModel()
+            backend.holdControls()
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            let resonance = model.parameters.first { $0.id == 1 }!
+            let old = model.parameters.map { $0.defaultValue }
+            model.setParameter(cutoff, value: 3200)
+            model.poll() // Captures status before the command is acknowledged.
+            model.setParameter(resonance, value: 0.4)
+            try backend.acknowledgeControl(true)
+            try await until("acknowledgement drains next control without a poll") { backend.controlRequests.count == 2 }
+            try backend.deliverSnapshot(.running, values: old, guiValues: old.map(Optional.some), messages: 101)
+            try await until("old telemetry delivered") { model.snapshot.renderer.messages == 101 }
+            try require(model.values[0] == 3200 && model.pendingControlTargets[0] == 3200,
+                        "Admission was mistaken for application, or old telemetry reset the slider")
+            var actual = old; actual[0] = 6400 // MIDI wins after GUI processing.
+            var consumed = old; consumed[0] = 3200
+            model.poll()
+            try backend.deliverSnapshot(.running, values: actual, guiValues: consumed.map(Optional.some), messages: 102)
+            try await until("fresh consumption telemetry delivered") { model.snapshot.renderer.messages == 102 }
+            try require(model.pendingControlTargets[0] == nil && model.values[0] == 6400,
+                        "GUI consumption echo did not reconcile the actual MIDI-overridden target")
+        }
+        try await test("tracked receipts distinguish repeated values from older GUI consumption") {
+            let (model, backend) = try await runningModel()
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            let resonance = model.parameters.first { $0.id == 1 }!
+            var actual = model.parameters.map { $0.defaultValue }; actual[0] = 80
+            var previousGUI = actual; previousGUI[0] = 2400
+            var revisions = Array(repeating: UInt32(0), count: 12); revisions[0] = 8
+            model.poll()
+            try backend.deliverSnapshot(.running, values: actual, guiValues: previousGUI.map(Optional.some),
+                messages: 201, parameterRevisions: revisions)
+            try await until("older GUI target followed by MIDI observed") { model.snapshot.renderer.messages == 201 }
+            backend.holdControls()
+            model.setParameter(cutoff, value: 2400) // Same value, different request.
+            model.setParameter(resonance, value: 0.4)
+            try backend.acknowledgeTrackedControl(9)
+            try await until("receipt consumed and next control dispatched") { backend.controlRequests.count == 2 }
+            model.poll()
+            try backend.deliverSnapshot(.running, values: actual, guiValues: previousGUI.map(Optional.some),
+                messages: 202, parameterRevisions: revisions)
+            try await until("old receipt delivered") { model.snapshot.renderer.messages == 202 }
+            try require(model.pendingControlTargets[0] == 2400 && model.values[0] == 2400,
+                        "Old token8 acknowledged a later identical target carrying token9")
+            model.poll()
+            try backend.deliverSnapshot(.running, values: actual, guiValues: previousGUI.map(Optional.some), messages: 203)
+            try await until("missing receipt delivered") { model.snapshot.renderer.messages == 203 }
+            try require(model.pendingControlTargets[0] == 2400,
+                        "A tracked command fell back to value equality when receipt telemetry was missing")
+            revisions[0] = 9
+            model.poll()
+            try backend.deliverSnapshot(.running, values: actual, guiValues: previousGUI.map(Optional.some),
+                messages: 204, parameterRevisions: revisions)
+            try await until("matching consumed receipt delivered") { model.snapshot.renderer.messages == 204 }
+            try require(model.pendingControlTargets[0] == nil && model.values[0] == 80,
+                        "Consumed token9 failed to expose the final MIDI-overridden value")
+        }
+        try await test("rapid slider gestures coalesce and do not starve other parameters") {
+            let (model, backend) = try await runningModel()
+            backend.holdControls()
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            let resonance = model.parameters.first { $0.id == 1 }!
+            model.setParameter(cutoff, value: 1000)
+            for i in 1...1000 { model.setParameter(cutoff, value: Float(1000 + i)) }
+            model.setParameter(resonance, value: 0.4)
+            try require(backend.controlRequests.count == 1 && backend.pendingControls == 1,
+                        "Gestures created an unbounded native command backlog")
+            try backend.acknowledgeControl(true)
+            try await until("latest cutoff dispatched") { backend.controlRequests.count == 2 }
+            try require(backend.controlRequests[1].0 == 0 && backend.controlRequests[1].1 == 2000,
+                        "Coalescing lost the final gesture value")
+            model.setParameter(cutoff, value: 3000)
+            try backend.acknowledgeControl(true)
+            try await until("different parameter dispatched") { backend.controlRequests.count == 3 }
+            try require(backend.controlRequests[2].0 == 1 && backend.controlRequests[2].1 == 0.4,
+                        "A busy cutoff slider starved the resonance control")
+            try backend.acknowledgeControl(true)
+            try await until("last cutoff dispatched") { backend.controlRequests.count == 4 }
+            try require(backend.controlRequests[3].1 == 3000, "Final queued control was lost")
+        }
+        try await test("a refused control is reported and returns to actual renderer state") {
+            let (model, backend) = try await runningModel()
+            backend.holdControls()
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            model.setParameter(cutoff, value: 3200)
+            try backend.acknowledgeControl(false)
+            try await until("control refusal reported") { model.message.contains("refused") }
+            try require(model.pendingControlTargets[0] == nil, "Rejected target remained waiting for impossible application")
+            model.poll()
+            try backend.deliverSnapshot(.running, values: model.parameters.map { $0.defaultValue }, messages: 103)
+            try await until("actual values restored") { model.snapshot.renderer.messages == 103 }
+            try require(model.values[0] == 800, "Rejected command was displayed as applied")
+        }
+        try await test("Stop discards queued controls and late acceptance cannot flush them") {
+            let (model, backend) = try await runningModel()
+            backend.holdControls()
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            model.setParameter(cutoff, value: 1000)
+            model.setParameter(cutoff, value: 2000)
+            model.stop()
+            try require(!model.canEditSound && model.pendingControlTargets.isEmpty, "Stop retained editable pending controls")
+            try backend.acknowledgeControl(true)
+            model.poll()
+            try backend.deliverSnapshot(.stopped, messages: 104)
+            try await until("Stop observed") { model.snapshot.state == .stopped }
+            try require(backend.controlRequests.count == 1 && model.canEditSound,
+                        "An old acceptance sent queued controls after Stop or blocked stopped editing")
+        }
+        try await test("all continuous slider endpoints are accepted by their native metadata") {
+            let (model, backend) = try await readyModel()
+            model.selectInstrument(.poly)
+            for parameter in model.visibleParameters where parameter.choices.isEmpty {
+                model.setParameter(parameter, normalized: 0)
+                try require(model.values[parameter.id] == parameter.minimum, "Slider minimum rejected for " + parameter.name)
+                model.setParameter(parameter, normalized: 1)
+                try require(model.values[parameter.id] == parameter.maximum, "Slider maximum rejected for " + parameter.name)
+            }
+            try require(backend.controlRequests.isEmpty && backend.startRequests.isEmpty,
+                        "Stopped sound editing sent live commands or started playback")
+        }
+        try await test("the model displays the core identity supplied by native metadata") {
+            let (model, _) = try await readyModel()
+            try require(model.coreBuild?.gitRevision == "fixture-core-revision" && model.coreBuild?.gitDirty == false,
+                        "Core identity was missing or replaced by the console identity")
+        }
+        try await test("capture freezes before the save panel and preserves requested sound plus unapplied controls") {
+            let (model, backend) = try await runningModel()
+            let empty = CaptureResultProbe()
+            model.prepareCapture { empty.receive($0) }
+            try require(backend.captureRequests.isEmpty && empty.failure != nil, "Empty history was exported")
+            model.poll()
+            try backend.deliverSnapshot(.running, messages: 105,
+                capture: CaptureStatus(frames: 480, totalFrames: 480, sampleRate: 48000))
+            try await until("capture availability observed") { model.canExportCapture }
+            backend.holdControls()
+            model.setParameter(model.parameters.first { $0.id == 0 }!, value: 3200)
+            let ready = CaptureResultProbe()
+            model.prepareCapture { ready.receive($0) }
+            let duplicate = CaptureResultProbe()
+            model.prepareCapture { duplicate.receive($0) }
+            try require(model.captureBusy && !model.canExportCapture && backend.captureRequests.count == 1,
+                        "Export admitted duplicate work or did not show progress")
+            try require(duplicate.failure != nil && backend.captureWrites.isEmpty,
+                        "Duplicate preparation was accepted or output was written before choosing a path")
+            let request = backend.captureRequests[0]
+            try require(request.pendingTargets[0] == 3200 && request.requestedPreset.parameters.first { $0.id == 0 }?.value == 3200,
+                        "Capture context lost the requested-but-unapplied target")
+            try backend.finishPreparation(frames: 480)
+            try await until("prepared result received") { ready.completed }
+            guard let frozen = ready.prepared else { throw StateTestFailure(message: "Prepared audio missing") }
+            try require(model.captureBusy && backend.captureWrites.isEmpty,
+                        "Prepared capture lost its busy state or wrote before the save panel")
+
+            // The player and its controls keep changing while the filename chooser is open.
+            model.setParameter(model.parameters.first { $0.id == 0 }!, value: 1600)
+            model.poll()
+            try backend.deliverSnapshot(.running, messages: 106,
+                capture: CaptureStatus(frames: 480000, totalFrames: 960000, sampleRate: 48000))
+            try await until("later playing history observed") { model.snapshot.renderer.messages == 106 }
+            model.savePreparedCapture(frozen, to: URL(fileURLWithPath: "/generated-capture.wav"))
+            model.savePreparedCapture(frozen, to: URL(fileURLWithPath: "/duplicate-capture.wav"))
+            model.cancelPreparedCapture() // An already-started file write cannot be cancelled this way.
+            try require(backend.captureRequests.count == 1 && backend.captureWrites.count == 1 &&
+                        backend.captureWrites[0].1 == 480 && model.captureBusy,
+                        "Save recaptured newer audio, wrote twice, or cancellation raced the writer")
+            try require(backend.captureRequests[0].pendingTargets[0] == 3200,
+                        "The chooser changed the frozen capture context")
+            try require(backend.startRequests.count == 1 && backend.stopCount == 0,
+                        "Export started or stopped playback")
+            try backend.finishExport(.success(CaptureExportResult(wavPath: "/generated-capture.wav",
+                metadataPath: "/generated-capture.wav.json", frames: 480, sampleRate: 48000)))
+            try await until("export completion observed") { !model.captureBusy }
+            try require(model.captureMessage.contains("480 frames") && model.canExportCapture,
+                        "Export completion did not report the saved result or allow a new export")
+        }
+        try await test("stopped capture exports without playback and reports failures for retry") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.stopped,
+                capture: CaptureStatus(frames: 441, totalFrames: 882, sampleRate: 44100))
+            try await until("stopped history available") { model.canExportCapture }
+            let ready = CaptureResultProbe()
+            model.prepareCapture { ready.receive($0) }
+            try backend.finishPreparation(frames: 441)
+            try await until("stopped capture prepared") { ready.completed }
+            guard let capture = ready.prepared else { throw StateTestFailure(message: "Stopped capture missing") }
+            model.savePreparedCapture(capture, to: URL(fileURLWithPath: "/existing-capture.wav"))
+            try backend.finishExport(.failure(ConsoleFailure(message: "Destination already exists")))
+            try await until("export failure delivered") { !model.captureBusy }
+            try require(model.captureMessage.contains("Destination already exists") && model.canExportCapture,
+                        "Export failure was hidden or prevented retry")
+            try require(backend.startRequests.isEmpty && backend.stopCount == 0,
+                        "Stopped export activated a device")
+        }
+        try await test("capture preparation errors release busy state and permit retry") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.stopped, capture: CaptureStatus(frames: 441, sampleRate: 44100))
+            try await until("history available before failed copy") { model.canExportCapture }
+            let first = CaptureResultProbe()
+            model.prepareCapture { first.receive($0) }
+            try backend.failPreparation("Audio history is temporarily unavailable")
+            try await until("copy failure delivered") { first.completed }
+            try require(first.failure != nil && model.captureMessage.contains("temporarily unavailable") && model.canExportCapture,
+                        "Preparation failure was hidden or blocked retry")
+            let retry = CaptureResultProbe()
+            model.prepareCapture { retry.receive($0) }
+            try require(backend.captureRequests.count == 2 && model.captureBusy && backend.captureWrites.isEmpty,
+                        "Retry did not request another copy or wrote a file")
+            try backend.finishPreparation()
+            try await until("retry prepared") { retry.completed }
+            model.cancelPreparedCapture()
+        }
+        try await test("cancelling the save panel discards its handle and rejects a stale save") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.stopped, capture: CaptureStatus(frames: 441, sampleRate: 44100))
+            try await until("history available before cancelled save") { model.canExportCapture }
+            let ready = CaptureResultProbe()
+            model.prepareCapture { ready.receive($0) }
+            try backend.finishPreparation()
+            try await until("cancelled capture prepared") { ready.completed }
+            guard let capture = ready.prepared else { throw StateTestFailure(message: "Prepared capture missing") }
+            model.cancelPreparedCapture()
+            model.savePreparedCapture(capture, to: URL(fileURLWithPath: "/cancelled.wav"))
+            try require(model.canExportCapture && backend.captureWrites.isEmpty && model.captureMessage.contains("cancelled"),
+                        "Cancelling kept the export busy or allowed a stale handle to write")
+        }
+        try await test("late capture preparation cannot replace a new capture after cancellation") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.stopped, capture: CaptureStatus(frames: 441, sampleRate: 44100))
+            try await until("history available before cancelled copy") { model.canExportCapture }
+            let cancelled = CaptureResultProbe()
+            model.prepareCapture { cancelled.receive($0) }
+            model.cancelPreparedCapture()
+            let current = CaptureResultProbe()
+            model.prepareCapture { current.receive($0) }
+            try backend.finishPreparation(frames: 111)
+            try await until("stale preparation rejected") { cancelled.completed }
+            try require(cancelled.failure != nil && cancelled.prepared == nil && model.captureBusy && !current.completed,
+                        "Old preparation became the new capture or cleared its busy state")
+            try backend.finishPreparation(frames: 222)
+            try await until("current preparation accepted") { current.completed }
+            guard let capture = current.prepared else { throw StateTestFailure(message: "Current capture missing") }
+            model.savePreparedCapture(capture, to: URL(fileURLWithPath: "/current.wav"))
+            try require(backend.captureWrites.count == 1 && backend.captureWrites[0].1 == 222,
+                        "Save used the cancelled capture")
+            try backend.finishExport(.success(CaptureExportResult(wavPath: "/current.wav", metadataPath: "/current.json", frames: 222, sampleRate: 44100)))
+            try await until("current write finished") { !model.captureBusy }
+        }
+        try await test("shutdown ignores a pending capture result and never writes it") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            try backend.deliverSnapshot(.stopped, capture: CaptureStatus(frames: 441, sampleRate: 44100))
+            try await until("history available before shutdown") { model.canExportCapture }
+            let preparing = CaptureResultProbe()
+            model.prepareCapture { preparing.receive($0) }
+            let closed = CompletionFlag()
+            model.shutdown { closed.finished = true }
+            try backend.finishPreparation()
+            try await until("shutdown rejects prepared result") { preparing.completed }
+            try require(preparing.failure != nil && preparing.prepared == nil && !model.canExportCapture && backend.captureWrites.isEmpty,
+                        "Shutdown delivered an exportable capture or activated its writer")
+            try backend.finishShutdown()
+            try await until("asynchronous shutdown finished") { closed.finished }
         }
         try await test("Stop during pending Start is delivered once without allowing a second Start") {
             let (model, backend) = try await readyModel()

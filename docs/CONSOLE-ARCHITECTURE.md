@@ -32,9 +32,11 @@ alive until process exit, and the app asks the user to quit before retrying.
 
 The UI and its observed model live on the main actor. A serial native queue
 owns the opaque bridge handle and JSON decoding; shutdown joins off the main
-actor. There is at most one outstanding status poll. The audio callback only
-uses bounded numeric commands and telemetry. It performs no UI calls, JSON,
-file access, RPC, locks or Swift object management.
+actor. There is at most one outstanding status poll. A separate export queue
+handles detached snapshots and disk writes, so saving a clip does not occupy
+the command queue. The audio callback uses bounded numeric commands, telemetry
+and preallocated audio-history storage. It performs no UI calls, JSON, file
+access, RPC, locks or Swift object management.
 
 ## Controls and compatibility
 
@@ -61,9 +63,20 @@ automatic gate as keyboard note-off. The renderer keeps MIDI admission and
 instrument processing on one audio consumer; the new bank adds no UI/DSP
 shared ownership. Default Acid still uses its original gate/filter path.
 
-Parameter requests coalesce in independent latest-value slots. MIDI retains its
-own inbox and event ordering. GUI controls apply before MIDI at the same block
-boundary, so incoming mapped MIDI controls win that conflict. Panic clears the
+Parameter requests coalesce in independent latest-value slots. The UI forwards
+changes directly, independently of its status-poll cadence, with one command
+in flight and a bounded pending set. Each accepted controller command has a
+uint32 receipt; the renderer consumes its target and receipt together and
+publishes the applied target/token atomically. Older telemetry cannot replace
+a later requested value while that receipt is still pending. Admission is not
+application: the UI retains requested values until the corresponding renderer
+receipt is observed. This fixes a reproduced stale-snapshot rollback; it does
+not by itself prove the cause of a user's historical audible observation.
+
+MIDI retains its own inbox and event ordering. GUI controls apply before MIDI
+at the same block boundary, so incoming mapped MIDI controls win that conflict.
+Applied targets and consumed GUI receipts expose this distinction. They do not
+represent the instantaneous value of a per-sample smoother. Panic clears the
 voice, discards a bounded batch of complete queued MIDI messages and silences that block; fresh
 notes can play afterward. Discarded messages are counted. Latest-block L/R
 meters are distinct from the lifetime peak; they are not LUFS or true-peak meters.
@@ -73,6 +86,42 @@ Resolve against fresh inventory and verify the UID again during native startup.
 A missing saved device remains unavailable. Do not silently switch to another
 output. Changing a device/rate/buffer/layout while running fails the session;
 automatic reconnection is future work.
+
+## Recent-output capture and build identity
+
+GUI sessions allocate twelve seconds of stereo history before activation and
+export at most the latest ten seconds. CLI/default sessions do not allocate
+this buffer unless capture is explicitly enabled. The audio producer writes
+post-gain Float32 output into fixed slots; no microphone or device input is
+captured. Each slot publishes an atomic packed stereo frame and its absolute
+generation, using an explicit sequentially consistent protocol. The completed
+frame cursor advances only after a whole block. Snapshot readers make at most
+three attempts, then report a capture-only busy/fault outcome without blocking
+or stopping the renderer.
+
+The controller retains owned history after backend cleanup so a stopped session
+can be exported. A new start clears the prior history. Snapshot copying allocates
+off-callback, and the detached result can outlive the live backend. Export
+freezes the audio and associated context before opening the save dialog; Cancel
+discards that detached snapshot. WAV/JSON serialization and publication run on
+the separate export queue. Temporary files
+remain private until complete; final publication refuses existing names and
+cleans up only output owned by that export on failure. The sidecar is published
+last. This is bounded diagnostic capture, not disk streaming or a recording of
+the hardware output.
+
+An export records exact PCM identity, rate/frame bounds, capture diagnostics and
+Console/Core build identities. Its requested preset, pending controls and core
+targets are observations at the Export click, not an event-aligned parameter history of
+the complete clip. A waveform can be inspected independently of the UI reading;
+neither establishes human listening acceptance or driver latency.
+
+Core metadata is generated at build time and compiled into the native core.
+Console metadata is captured separately during its build and bundled with the
+app; the build checks for source changes before publication. Both carry version,
+revision, exact tag when present and dirty state. UI labels report the two
+records independently and flag mismatches. Runtime filesystem/Git state is not
+used to relabel a loaded binary.
 
 ## Transport direction
 

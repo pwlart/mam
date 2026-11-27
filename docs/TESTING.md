@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 317 native CTest cases: 284 doctest units and 33
+The current development suite has 354 native CTest cases: 321 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -127,9 +127,22 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   invalid instrument settings before calling a device backend. Saved Acid PCM
   comparisons preserve the pre-feature default sound; Poly is an intentional
   new instrument whose listening acceptance remains separate.
+- Rolling output history tests preserve exact stereo Float32 bits across block
+  boundaries and overwrite, reject inconsistent snapshots, retain audio after
+  Stop and detach it from session lifetime. Concurrent control, capture and
+  renderer cases run under TSan; capture-only faults never stop playback.
+  WAV/JSON export tests read exact samples and cover overwrite, malformed
+  context, partial failure and owned-file cleanup. Live capture is included in
+  the C++ allocation probe. These checks do not prove a hardware deadline.
+- Tracked parameter receipts distinguish repeated values and coalesced requests;
+  generated audio cases verify every supported timbre control in an appropriate
+  note/envelope context, plus output gain and tuning through the controller.
+  Console/Core build identity fixtures cover clean, dirty, tagged and archive
+  sources, including builds after a commit without reconfiguring.
 - `bash tools/test_console.sh` separately builds/runs Swift console fixtures
-  without a device: 18 value/schema/preset cases and 16 lifecycle cases. They
-  cover v1 migration, v2 validation, instrument changes and stale responses.
+  without a device: 21 value/schema/preset cases and 30 lifecycle cases. They
+  cover v1 migration, v2 validation, instrument changes, tracked requests, stale
+  responses and the prepare/choose/save/cancel capture lifecycle.
   `bash tools/build_console.sh` builds the app; its Swift 6
   compiler enforces actor/sendability checks. These do not establish hardware
   behavior, GUI accessibility or compatibility with every supported macOS.

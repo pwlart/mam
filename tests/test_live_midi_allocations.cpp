@@ -1,6 +1,7 @@
 #include "live/LiveMidiRenderer.hpp"
 #include "AllocationWatch.hpp"
 #include <doctest/doctest.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -127,4 +128,40 @@ TEST_CASE("live poly chords stealing controls and release avoid C++ allocation")
     CHECK(voices == 8);
     CHECK(stolen == 4);
     CHECK(silent);
+}
+
+TEST_CASE("live audio history capture writes and parameter echoes avoid C++ allocation") {
+    using namespace mam::live;
+    AudioHistory history(48000, 0.01, 0.002);
+    LiveMidiRenderer renderer(48000, 512, 1, -18, {}, LiveInstrument::Poly, &history);
+    std::array<float, 1024> output{};
+    const std::array<uint8_t, 9> chord{0x90, 60, 100, 0x90, 64, 100, 0x90, 67, 100};
+    mam::testing::AllocationCounts counts;
+    bool healthy = true;
+    bool echoApplied = false;
+    {
+        mam::testing::AllocationWatch watch(counts);
+        renderer.receive(chord, 0);
+        healthy = renderer.setParameter(LiveParameter::CutoffHz, 3200) && healthy;
+        healthy = renderer.setParameter(LiveParameter::ReleaseMs, 20) && healthy;
+        for (uint32_t frames : {0u, 1u, 512u, 7u, 128u, 512u})
+            healthy = renderer.renderBlock(std::span(output).first(frames * 2), frames) && healthy;
+        echoApplied = renderer.stats().guiParameterValues[0] == 3200 &&
+                      renderer.stats().guiParameterValues[8] == 20;
+        renderer.requestPanic();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        renderer.requestStop();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        healthy = !history.captureFaulted() && history.droppedFrames() == 0 && healthy;
+    }
+    CHECK(healthy);
+    CHECK(echoApplied);
+    CHECK(counts.allocations == 0);
+    CHECK(counts.deallocations == 0);
+    CHECK(history.capturedFrames() == 2184);
+    // Snapshot allocation is deliberately outside the callback probe.
+    const auto captured = history.snapshot();
+    CHECK(captured.interleaved.size() == 960);
+    CHECK(std::all_of(captured.interleaved.begin(), captured.interleaved.end(),
+                      [](float sample) { return sample == 0; }));
 }

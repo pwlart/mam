@@ -11,6 +11,7 @@ private enum Studio {
 
 struct ConsoleView: View {
     @ObservedObject var model: ConsoleModel
+    private let consoleBuild = BuildIdentity.consoleBundle()
 
     var body: some View {
         ScrollView {
@@ -18,7 +19,7 @@ struct ConsoleView: View {
                 header
                 HStack(alignment: .top, spacing: 18) {
                     VStack(spacing: 18) { devices; routing }.frame(width: 306)
-                    VStack(spacing: 18) { transport; instrument; output }
+                    VStack(spacing: 18) { transport; instrument; output; capture }
                 }
                 diagnostics
                 HStack {
@@ -54,6 +55,12 @@ struct ConsoleView: View {
             VStack(alignment: .trailing, spacing: 7) {
                 Text("LIVE CONSOLE").font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(1.5)
                 Text("Acid + Poly · Community preview").font(.caption).foregroundStyle(.secondary)
+                Text("Console  " + consoleBuild.label)
+                    .font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                    .help(consoleBuild.gitRevision)
+                Text("Core     " + (model.coreBuild?.label ?? "Loading identity…"))
+                    .font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                    .help(model.coreBuild?.gitRevision ?? "Core identity unavailable")
             }
         }
     }
@@ -256,6 +263,71 @@ struct ConsoleView: View {
                     }.font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private var capture: some View {
+        card("06", "Audio history") {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(String(format: "%.1f s available · Float32 stereo", model.snapshot.capture.seconds))
+                        .font(.system(size: 12, design: .monospaced))
+                    Text("Rolling last 10 seconds of MAM output. Retained after Stop; a new Start clears it.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Export WAV + debug…", action: exportCapture).disabled(!model.canExportCapture)
+                if model.captureBusy { ProgressView().controlSize(.small) }
+            }
+            if model.snapshot.capture.faulted {
+                Text("Audio history stopped capturing. The retained audio can still be exported; playback is independent.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if !model.captureMessage.isEmpty {
+                Text(model.captureMessage).font(.caption).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            DisclosureGroup("Control diagnostics") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.visibleParameters) { parameter in
+                        HStack {
+                            Text(parameter.name).frame(width: 78, alignment: .leading)
+                            Text("Requested " + parameter.formatted(model.pendingControlTargets[parameter.id] ?? model.values[parameter.id] ?? parameter.defaultValue))
+                            Spacer()
+                            Text("Core " + (model.snapshot.renderer.value(for: parameter.id).map(parameter.formatted) ?? "—"))
+                                .foregroundStyle(model.pendingControlTargets[parameter.id] == nil ? Studio.blue : .orange)
+                        }
+                        .font(.system(size: 10, design: .monospaced))
+                    }
+                    Text("Core values are callback-consumed targets. MIDI can override filter targets; smoothing and envelope stages affect when a change is heard.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Console commit: " + consoleBuild.gitRevision)
+                    Text("Core commit: " + (model.coreBuild?.gitRevision ?? "unknown"))
+                }
+                .textSelection(.enabled)
+            }
+            if let core = model.coreBuild,
+               core.gitRevision != consoleBuild.gitRevision || core.version != consoleBuild.version {
+                Text("Console and core build identities differ.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func exportCapture() {
+        model.prepareCapture { result in
+            guard case .success(let prepared) = result else { return }
+            let panel = NSSavePanel()
+            panel.title = "Export recent MAM output and debug metadata"
+            panel.allowedContentTypes = [.wav]
+            let stamp = DateFormatter()
+            stamp.dateFormat = "yyyyMMdd-HHmmss"
+            panel.nameFieldStringValue = "mam-capture-" + stamp.string(from: Date()) + ".wav"
+            panel.message = "Audio is already frozen. Saves a Float32 WAV and matching JSON report. Choose a new filename; existing files are preserved."
+            guard panel.runModal() == .OK, let url = panel.url else {
+                model.cancelPreparedCapture()
+                return
+            }
+            model.savePreparedCapture(prepared, to: url)
         }
     }
 

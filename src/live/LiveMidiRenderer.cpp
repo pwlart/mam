@@ -1,12 +1,17 @@
 #include "LiveMidiRenderer.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace mam::live {
 namespace {
+uint64_t controlPair(float applied, uint32_t revision) noexcept {
+    return static_cast<uint64_t>(std::bit_cast<uint32_t>(applied)) |
+        (static_cast<uint64_t>(revision) << 32);
+}
 Tb303ExtParams voiceParams() {
     Tb303ExtParams params;
     params.envMode = 0; // Own the amplitude gate here; preserve legacy DSP.
@@ -21,8 +26,8 @@ Tb303ExtParams voiceParams() {
 
 LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
                                  uint8_t channel, float gainDb, LiveMidiControlMap controls,
-                                 LiveInstrument instrument)
-    : synth_(voiceParams(), sampleRate), poly_(sampleRate),
+                                 LiveInstrument instrument, AudioHistory* history)
+    : synth_(voiceParams(), sampleRate), poly_(sampleRate), history_(history),
       maxFrames_(maxFrames), channel_(channel), controls_(controls), instrument_(instrument),
       gain_(std::pow(10.0f, gainDb / 20.0f)),
       targetGain_(gain_), targetGainDb_(gainDb),
@@ -41,11 +46,16 @@ LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
         throw std::invalid_argument("Live MIDI CC routes must be distinct, 0..119 excluding sustain CC64");
     if (!validLiveInstrument(instrument))
         throw std::invalid_argument("Live MIDI instrument must be Acid or Poly");
+    if (history_ && history_->sampleRate() != sampleRate)
+        throw std::invalid_argument("Capture sample rate must match the renderer");
     for (auto& request : parameterRequests_)
-        request.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
+        request.store(controlPair(std::numeric_limits<float>::quiet_NaN(), 0), std::memory_order_relaxed);
+    guiTargets_.fill(std::numeric_limits<float>::quiet_NaN());
+    for (auto& value : publishedGuiValues_)
+        value.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
     parameterTargets_[static_cast<size_t>(LiveParameter::GainDb)] = gainDb;
     for (size_t index = 0; index < parameterTargets_.size(); ++index)
-        publishedParameters_[index].store(parameterTargets_[index], std::memory_order_relaxed);
+        publishedControls_[index].store(controlPair(parameterTargets_[index], guiRevisions_[index]), std::memory_order_relaxed);
 }
 
 void LiveMidiRenderer::receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept {
@@ -56,9 +66,9 @@ void LiveMidiRenderer::requestStop() noexcept {
     stopped_.store(true, std::memory_order_release);
 }
 
-bool LiveMidiRenderer::setParameter(LiveParameter parameter, float value) noexcept {
+bool LiveMidiRenderer::setParameter(LiveParameter parameter, float value, uint32_t revision) noexcept {
     if (!validLiveParameter(instrument_, parameter, value) || stopped_.load(std::memory_order_acquire)) return false;
-    parameterRequests_[static_cast<size_t>(parameter)].store(value, std::memory_order_release);
+    parameterRequests_[static_cast<size_t>(parameter)].store(controlPair(value, revision), std::memory_order_release);
     return true;
 }
 
@@ -68,9 +78,12 @@ void LiveMidiRenderer::requestPanic() noexcept {
 
 void LiveMidiRenderer::applyParameters() noexcept {
     for (size_t index = 0; index < parameterRequests_.size(); ++index) {
-        const float value = parameterRequests_[index].exchange(
-            std::numeric_limits<float>::quiet_NaN(), std::memory_order_acq_rel);
+        const auto request = parameterRequests_[index].exchange(
+            controlPair(std::numeric_limits<float>::quiet_NaN(), 0), std::memory_order_acq_rel);
+        const float value = std::bit_cast<float>(static_cast<uint32_t>(request));
         if (!std::isfinite(value)) continue;
+        guiTargets_[index] = value;
+        guiRevisions_[index] = static_cast<uint32_t>(request >> 32);
         parameterTargets_[index] = value;
         switch (static_cast<LiveParameter>(index)) {
             case LiveParameter::CutoffHz: targetCutoff_ = value; break;
@@ -308,6 +321,7 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         std::fill(output.begin(), output.end(), 0.0f);
         meter_.store(0, std::memory_order_relaxed);
         publishVoiceState();
+        capture(output, frames);
         return true;
     }
     if (frames == 0) return true; // Zero-frame callbacks do not consume events.
@@ -329,6 +343,7 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         meter_.store(0, std::memory_order_relaxed);
         renderedFrames_.store(oldFrames + frames, std::memory_order_relaxed);
         publishVoiceState();
+        capture(output, frames);
         return true;
     }
     for (size_t count = 0; count < 256 && inbox_.pop(message); ++count) {
@@ -367,7 +382,13 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         meter_.store(blockMaximum, std::memory_order_relaxed);
     }
     publishVoiceState();
+    capture(output, frames);
     return true;
+}
+
+void LiveMidiRenderer::capture(std::span<const float> output, uint32_t frames) noexcept {
+    if (history_ && frames != 0)
+        static_cast<void>(history_->write(output.first(static_cast<size_t>(frames) * 2), frames));
 }
 
 void LiveMidiRenderer::publishVoiceState() noexcept {
@@ -375,8 +396,10 @@ void LiveMidiRenderer::publishVoiceState() noexcept {
     parameterTargets_[static_cast<size_t>(LiveParameter::Resonance)] = targetResonance_;
     parameterTargets_[static_cast<size_t>(LiveParameter::EnvelopeMod)] = targetEnvMod_;
     parameterTargets_[static_cast<size_t>(LiveParameter::GainDb)] = targetGainDb_;
-    for (size_t index = 0; index < parameterTargets_.size(); ++index)
-        publishedParameters_[index].store(parameterTargets_[index], std::memory_order_relaxed);
+    for (size_t index = 0; index < parameterTargets_.size(); ++index) {
+        publishedGuiValues_[index].store(guiTargets_[index], std::memory_order_relaxed);
+        publishedControls_[index].store(controlPair(parameterTargets_[index], guiRevisions_[index]), std::memory_order_relaxed);
+    }
     uint32_t held = 0, sustained = 0;
     for (const auto& key : keys_) {
         if (key.pressed) ++held;
@@ -417,8 +440,12 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.interruptedMessages = inbox_.interruptedMessages();
     result.peak = peak_.load(std::memory_order_relaxed);
     result.meterLeft = result.meterRight = meter_.load(std::memory_order_relaxed);
-    for (size_t index = 0; index < result.parameterValues.size(); ++index)
-        result.parameterValues[index] = publishedParameters_[index].load(std::memory_order_relaxed);
+    for (size_t index = 0; index < result.parameterValues.size(); ++index) {
+        const auto pair = publishedControls_[index].load(std::memory_order_relaxed);
+        result.parameterValues[index] = std::bit_cast<float>(static_cast<uint32_t>(pair));
+        result.parameterRevisions[index] = static_cast<uint32_t>(pair >> 32);
+        result.guiParameterValues[index] = publishedGuiValues_[index].load(std::memory_order_relaxed);
+    }
     result.cutoffHz = result.parameterValues[static_cast<size_t>(LiveParameter::CutoffHz)];
     result.resonance = result.parameterValues[static_cast<size_t>(LiveParameter::Resonance)];
     result.envelopeMod = result.parameterValues[static_cast<size_t>(LiveParameter::EnvelopeMod)];

@@ -4,7 +4,9 @@ A local SwiftUI front end for two native keyboard instruments: **Acid**, the
 existing monophonic voice, and **Poly**, an eight-voice synth for chords,
 sustained textures and melodic parts. It provides sound controls, portable
 presets, MIDI activity and stereo sample-peak meters alongside explicit device
-selection and Start/Stop/Panic.
+selection and Start/Stop/Panic. A recent-output buffer can export a WAV and
+debug report without stopping playback. Console and core build identities
+are visible separately in the app.
 
 ## Build and open
 
@@ -32,6 +34,13 @@ The app has its own native build directory and does not require an Xcode
 project, package download or the CLI's parser targets. Its minimum deployment
 target is compiled explicitly; running on the minimum OS itself remains a
 separate compatibility check.
+
+The header lists **Console** and **Core** versions, commit identifiers, exact
+Git tags when present, and modified-source status. These are independent build
+records: the console reads bundled metadata, while the native core reports its
+compiled identity. The app does not inspect a checkout or run Git at startup.
+Full commit identifiers are available in the debug details. A mismatch is shown
+explicitly, which helps distinguish an older running app from a newly built one.
 
 ## Play
 
@@ -84,6 +93,13 @@ their previous pitch. Tuning and pitch-wheel movement do not retrigger envelopes
 Continuous timbre controls are smoothed. Waveform changes use a short transition
 rather than switching the waveform at an arbitrary sample.
 
+For a clear control check, hold a note and compare Output or Tune first. A saw
+or square gives the cutoff more harmonics to shape than a sine. Change Attack
+before triggering a fresh note, and Release before releasing it: a stage already
+in progress retains the duration selected when it began. Poly Glide affects
+reused voices, so a new free voice does not necessarily demonstrate it. These
+sound-design rules do not replace investigation of an unresponsive control.
+
 Acid keeps last-note priority: releasing the newest note returns to the newest
 remaining held or sustained note. Its default sound and gate remain the
 compatibility reference. Poly holds up to eight sounding voices, including
@@ -114,6 +130,54 @@ defaults; hiding them in the UI does not bypass validation.
 Device preferences are separate from sound presets. A preset contains no
 device selection, audio recording, effects rack or performance sequence and
 does not save a complete project. Loading it does not start playback.
+
+## Control feedback and recent output
+
+A report that parameter changes did not change the sound led to a reproduced
+UI problem: an older renderer snapshot could replace a newly requested value
+after the command had been accepted but before it had been applied. The console
+now forwards coalesced changes immediately and retains each requested value
+until the renderer acknowledges its command receipt. Acceptance, application
+and an audible result remain distinct. This repair alone does not establish
+the historical cause of every reported unchanged sound.
+
+Expand the debug details to compare **Requested** with **Core** values. Core
+values are applied targets; smoothing can still be moving the sound toward
+them. Incoming mapped MIDI controls win a conflict in the same audio block,
+and the feedback identifies that override rather than silently treating a
+different value as the requested result.
+
+The console keeps the latest **ten seconds** of its post-gain software output
+in a bounded in-memory ring, with twelve seconds of allocated capacity to give
+snapshot readers room. It captures stereo Float32 at the session's actual
+sample rate. It does not record a microphone or interface input, change the
+sound, write files automatically, or record what the hardware actually played.
+Capture failure is reported separately and does not stop audio playback.
+
+Use **Export WAV + debug…** to freeze the recent audio and its debug context,
+then choose a new WAV name. Taking time in the save dialog does not move the
+selected audio window; Cancel discards the detached snapshot without writing
+files. The export contains:
+
+- Exact recent Float32 stereo PCM, without normalization, resampling or dither.
+- A sibling JSON file with frame range, sample rate, capture losses/faults,
+  peak/RMS values and a PCM identity hash.
+- Separate Console/Core build records, requested preset and pending controls,
+  plus the core's parameter targets observed when Export was clicked.
+
+The files are written on a separate export queue. Existing WAV or JSON names
+are refused; the completed sidecar marks the exported pair. The SHA-1 value is
+an identity comparison for the PCM, not a security signature. The parameter
+context is observed **at export** (the button click), not a frame-aligned
+automation history for the entire ten-second clip. Peak/RMS are neither
+true-peak/LUFS measurements nor
+driver-latency measurements.
+
+Export works while Running and after Stop if completed audio remains. Starting
+a new session clears the previous session's retained history. When the session
+keeps running, silence eventually replaces older notes in the rolling window;
+export near the behavior being investigated. A capture with a reported fault
+can still preserve the last complete frames before that fault.
 
 ## Devices and recovery
 
@@ -166,12 +230,16 @@ backends. They do not activate an audio device. Check actual device routing,
 controls, release, repeated sessions and quit in a separate manual audition.
 For Poly, also check sustained chords, a ninth note, retriggers and pedal
 release. Verify that all release tails end and that Panic leaves exact silence.
-The new musical controls and Poly sound still need this hardware/listening
-acceptance; an offline test pass is not that verdict.
+The user's parameter-response report is feedback from a console test, not full
+Poly listening acceptance. Recheck the affected control and export recent
+output when investigating a discrepancy; an offline test pass is not an audible
+verdict. Generated tests also cover command receipts, stale telemetry, ring
+snapshots, export failure/overwrite behavior and independent build metadata.
 
 The [architecture plan](CONSOLE-ARCHITECTURE.md) describes the replaceable
 backend and proposed supervised gRPC engine process. The current app uses an
 in-process C ABI adapter; it has no RPC server, remote control, graph editor,
-timeline, plugin hosting or audio recording. Live LFOs, effects, chip/percussion
+timeline, plugin hosting or general performance recording. Recent-output debug
+capture is a bounded diagnostic facility. Live LFOs, effects, chip/percussion
 instruments and groove sequencing follow the [musical roadmap](ROADMAP.md);
 their graph counterparts are not connected to this keyboard console yet.

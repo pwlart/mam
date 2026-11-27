@@ -1,0 +1,25 @@
+# Check the actual compilation inputs, including dirty/untracked source files.
+# No Git, Python or network access is required for a source archive.
+foreach(required IN ITEMS SOURCE_DIR OUTPUT)
+    if(NOT DEFINED ${required})
+        message(FATAL_ERROR "Missing source fingerprint input: ${required}")
+    endif()
+endforeach()
+file(GLOB_RECURSE inputs LIST_DIRECTORIES FALSE RELATIVE "${SOURCE_DIR}"
+    "${SOURCE_DIR}/src/*" "${SOURCE_DIR}/apps/macos/*"
+    "${SOURCE_DIR}/cmake/*" "${SOURCE_DIR}/vendor/*")
+list(APPEND inputs CMakeLists.txt CMakePresets.json tools/build_console.sh)
+list(SORT inputs)
+set(manifest "")
+foreach(path IN LISTS inputs)
+    if(EXISTS "${SOURCE_DIR}/${path}")
+        file(SHA256 "${SOURCE_DIR}/${path}" digest)
+        string(APPEND manifest "${path}:${digest}\n")
+    else()
+        string(APPEND manifest "${path}:missing\n")
+    endif()
+endforeach()
+string(SHA256 fingerprint "${manifest}")
+get_filename_component(output_dir "${OUTPUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${output_dir}")
+file(WRITE "${OUTPUT}" "${fingerprint}\n")

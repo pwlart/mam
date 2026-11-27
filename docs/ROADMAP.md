@@ -21,8 +21,12 @@ See [governance](../GOVERNANCE.md) for how changes are reviewed.
 The first Acid + Poly implementation passes its software checks. It adds one new
 live instrument, not a general live rack host. Existing graph chip, percussion,
 effects and modulation code is useful groundwork; its presence does not make
-those features playable or editable in the console. Poly hardware listening
-acceptance remains pending.
+those features playable or editable in the console. The maintainer's first
+console test reported parameter changes without audible effect. A reproduced
+stale-telemetry rollback is being corrected with explicit command receipts;
+recent-output capture and separate Console/Core build identities make the next
+check inspectable. This does not establish the historical audible cause or full
+Poly listening acceptance.
 
 ## Supporting engineering work
 
@@ -54,11 +58,13 @@ sound/timing changes, with explicit target dependencies and local validation.
 
 - Added Acid + Poly with twelve native parameter definitions, a fixed
   eight-voice synth, richer Acid controls, five factory sounds and versioned
-  presets with v1 migration. All 317 native cases pass in default/debug/ASan/
-  UBSan/TSan; all 34 Swift cases pass. Eighteen generated Acid comparisons
+  presets with v1 migration. At the `0d99d39` checkpoint, all 317 native cases
+  passed in default/debug/ASan/UBSan/TSan; all 34 Swift cases passed. Eighteen
+  generated Acid comparisons
   preserve 4,062,960 stereo frames exactly against the preceding version.
   Instrument selection and a Poly factory preset were checked in an idle UI
-  copy; new-instrument hardware playback/listening acceptance remains open.
+  copy. The subsequent user parameter-response report is feedback requiring
+  investigation; full new-instrument listening acceptance remains open.
 - Added the first [SwiftUI console](MACOS-CONSOLE.md) and a reusable live-session
   controller shared with the CLI. Explicit lifecycle, independent parameter
   commands, bounded Panic, sample-peak meters, stable device identity and
@@ -148,10 +154,12 @@ keyboard instrument with proper note gates, and expose richer sound controls
 and presets. The live parameter subset has shared native metadata; this does
 not close the wider graph-schema or realtime coverage items.
 
-1. Audition Acid + Poly on hardware: chords, repeated notes, release tails,
-   sustain, a ninth note, controls and repeated sessions. Generated regressions,
-   preset migration, saved default-acid comparisons and idle UI checks pass;
-   the musical result still needs the player's listening verdict.
+1. Close the reported parameter-response issue with immediate command delivery,
+   consumed receipts and stale-telemetry regressions. Use recent-output WAV/JSON
+   capture and visible Console/Core identities to compare requested and applied
+   targets with the actual software PCM. Then audition chords, repeated notes,
+   release tails, sustain, a ninth note and repeated sessions. The historical
+   regression passes do not substitute for this new listening verdict.
 2. Add movement and space in a focused pass: supported LFO destinations and
    live effects with smooth controls. Review the existing DSP quality and
    callback behavior before exposing graph effects in the console.

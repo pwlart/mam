@@ -10,6 +10,7 @@ extern "C" {
 // inert; only start activates devices. Destroy requests stop and joins cleanup,
 // so it must never run on the UI/audio thread. No C++ exception crosses this API.
 typedef struct MamConsole MamConsole;
+typedef struct MamCapture MamCapture;
 MamConsole* mam_console_create(void);
 void mam_console_destroy(MamConsole* console);
 
@@ -37,6 +38,15 @@ int mam_console_start_instrument(MamConsole* console, uint32_t output_id, int32_
 void mam_console_stop(MamConsole* console);
 void mam_console_panic(MamConsole* console);
 int mam_console_set_parameter(MamConsole* console, int parameter, float value);
+uint32_t mam_console_set_parameter_tracked(MamConsole* console, int parameter, float value);
+
+// Detach on the control queue; export/destroy on an independent I/O queue.
+// A capture owns its PCM and does not borrow the console or a device backend.
+MamCapture* mam_console_capture(MamConsole* console, const char* context_json);
+// Null on success; otherwise borrowed UTF-8 valid until capture destruction.
+const char* mam_capture_error(const MamCapture* capture);
+char* mam_capture_export(MamCapture* capture, const char* wav_path);
+void mam_capture_destroy(MamCapture* capture);
 
 #ifdef __cplusplus
 }

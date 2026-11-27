@@ -72,6 +72,11 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
   meters and portable sound presets share explicit device/Start/Stop/Panic
   controls. Build separately with `bash tools/build_console.sh`; opening it
   never starts audio. See [macOS console](docs/MACOS-CONSOLE.md).
+- Visible Console/Core version and commit identities, plus a rolling ten-second
+  software-output buffer. Export exact Float32 WAV with JSON debug context
+  during playback or after Stop, freezing the clip before choosing its filename;
+  no microphone input or automatic disk recording.
+  Requested/applied control feedback helps investigate parameter discrepancies.
 
 Musical development now leads the [roadmap](docs/ROADMAP.md): playable
 instruments, then modulation/effects, chip/percussion, grooves and production

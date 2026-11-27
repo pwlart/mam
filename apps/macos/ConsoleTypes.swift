@@ -164,6 +164,8 @@ struct VoiceSnapshot: Decodable, Sendable {
     var activeVoices = 0
     var stolenVoices: UInt64 = 0
     var parameterValues: [Float] = []
+    var guiParameterValues: [Float?] = []
+    var parameterRevisions: [UInt32] = []
     enum CodingKeys: String, CodingKey {
         case activeNote = "active_note", heldKeys = "held_keys", sustainedKeys = "sustained_keys"
         case sustain, messages, notesStarted = "notes_started", peak, faults
@@ -171,6 +173,8 @@ struct VoiceSnapshot: Decodable, Sendable {
         case droppedMessages = "dropped_messages", droppedInputChunks = "dropped_input_chunks"
         case cutoffHz = "cutoff_hz", resonance, envelopeMod = "envelope_mod", gainDb = "gain_db"
         case instrument, activeVoices = "active_voices", stolenVoices = "stolen_voices", parameterValues = "parameter_values"
+        case guiParameterValues = "gui_parameter_values"
+        case parameterRevisions = "parameter_revisions"
     }
     init() {}
     init(from decoder: Decoder) throws {
@@ -195,6 +199,8 @@ struct VoiceSnapshot: Decodable, Sendable {
         activeVoices = try box.decodeIfPresent(Int.self, forKey: .activeVoices) ?? 0
         stolenVoices = try box.decodeIfPresent(UInt64.self, forKey: .stolenVoices) ?? 0
         parameterValues = try box.decodeIfPresent([Float].self, forKey: .parameterValues) ?? []
+        guiParameterValues = try box.decodeIfPresent([Float?].self, forKey: .guiParameterValues) ?? []
+        parameterRevisions = try box.decodeIfPresent([UInt32].self, forKey: .parameterRevisions) ?? []
     }
     func value(for id: Int) -> Float? {
         if parameterValues.count == 12, parameterValues.indices.contains(id) { return parameterValues[id] }
@@ -211,8 +217,9 @@ struct EngineSnapshot: Decodable, Sendable {
     var sampleRateHz: Double = 0
     var bufferFrames: UInt32 = 0
     var renderer = VoiceSnapshot()
+    var capture = CaptureStatus()
     enum CodingKeys: String, CodingKey {
-        case state, error, reason, renderer, restartAllowed = "restart_allowed"
+        case state, error, reason, renderer, capture, restartAllowed = "restart_allowed"
         case audioStarted = "audio_started", sampleRateHz = "sample_rate_hz", bufferFrames = "buffer_frames"
     }
     init() {}
@@ -226,6 +233,7 @@ struct EngineSnapshot: Decodable, Sendable {
         sampleRateHz = try box.decodeIfPresent(Double.self, forKey: .sampleRateHz) ?? 0
         bufferFrames = try box.decodeIfPresent(UInt32.self, forKey: .bufferFrames) ?? 0
         renderer = try box.decodeIfPresent(VoiceSnapshot.self, forKey: .renderer) ?? VoiceSnapshot()
+        capture = try box.decodeIfPresent(CaptureStatus.self, forKey: .capture) ?? CaptureStatus()
     }
 }
 
@@ -301,7 +309,8 @@ struct ParameterCatalog: Decodable, Sendable {
     let schemaVersion: Int
     let instruments: [InstrumentDescriptor]
     let parameters: [ParameterDescriptor]
-    enum CodingKeys: String, CodingKey { case schemaVersion = "schema_version", instruments, parameters }
+    var coreBuild: BuildIdentity? = nil
+    enum CodingKeys: String, CodingKey { case schemaVersion = "schema_version", instruments, parameters, coreBuild = "core_build" }
     var valid: Bool {
         schemaVersion == 2 && instruments.count == 2 && Set(instruments.map(\.id)) == Set(ConsoleInstrument.allCases) &&
         instruments.allSatisfy { !$0.name.isEmpty && $0.voices > 0 && $0.voices <= 128 } &&

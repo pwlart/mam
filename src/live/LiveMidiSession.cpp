@@ -174,6 +174,7 @@ std::string sourceName(MIDIEndpointRef source) {
 }
 
 struct State {
+    std::shared_ptr<AudioHistory> history;
     std::unique_ptr<LiveMidiRenderer> renderer;
     std::atomic<bool> acceptingMidi{false};
     std::atomic<bool> audioEnabled{false};
@@ -466,8 +467,10 @@ public:
         if (!options.outputDeviceUid.empty() && options.outputDeviceUid != device_.uid)
             throw std::runtime_error("Selected audio device UID no longer matches its ID");
         const auto format = prepareAudio(connection_, device_);
+        if (options.captureOutput) connection_.state->history = std::make_shared<AudioHistory>(format.mSampleRate);
         connection_.state->renderer = std::make_unique<LiveMidiRenderer>(format.mSampleRate,
-            connection_.state->maxFrames, options.channel, options.gainDb, options.controls, options.instrument);
+            connection_.state->maxFrames, options.channel, options.gainDb, options.controls, options.instrument,
+            connection_.state->history.get());
         prepareMidi(connection_, options.sourceUniqueId);
         verifySelection();
         return {device_.name, device_.uid, sourceName(connection_.source), format.mSampleRate,
@@ -500,6 +503,14 @@ public:
 
     bool setParameter(LiveParameter parameter, float value) override {
         return connection_.state->renderer && connection_.state->renderer->setParameter(parameter, value);
+    }
+
+    bool setParameterTracked(LiveParameter parameter, float value, uint32_t revision) override {
+        return connection_.state->renderer && connection_.state->renderer->setParameter(parameter, value, revision);
+    }
+
+    std::shared_ptr<const AudioHistory> audioHistory() const override {
+        return connection_.state->history;
     }
 
     void panic() override {

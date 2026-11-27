@@ -2,9 +2,11 @@
 #include "LiveSessionWatchdog.hpp"
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -68,7 +70,11 @@ struct LiveSessionController::Impl {
     LiveSessionSnapshot status;
     bool stop = false, panic = false;
     LiveInstrument instrument = LiveInstrument::Acid;
-    std::array<std::optional<float>, liveParameterCount> pending{};
+    std::shared_ptr<const AudioHistory> history;
+    LiveMidiOptions captureOptions;
+    struct Control { float value; uint32_t revision; };
+    std::array<std::optional<Control>, liveParameterCount> pending{};
+    uint32_t controlRevision = 0;
 
     Impl(LiveSessionBackendFactory create, LiveSessionPreparedHook hook)
         : factory(std::move(create)), preparedHook(std::move(hook)) {}
@@ -79,7 +85,7 @@ struct LiveSessionController::Impl {
     }
 
     void forwardControls(LiveSessionBackend& backend) {
-        std::array<std::optional<float>, liveParameterCount> controls;
+        std::array<std::optional<Control>, liveParameterCount> controls;
         bool shouldPanic;
         {
             std::lock_guard lock(mutex);
@@ -88,7 +94,7 @@ struct LiveSessionController::Impl {
             shouldPanic = std::exchange(panic, false);
         }
         for (size_t i = 0; i < controls.size(); ++i) {
-            if (controls[i] && !backend.setParameter(static_cast<LiveParameter>(i), *controls[i]))
+            if (controls[i] && !backend.setParameterTracked(static_cast<LiveParameter>(i), controls[i]->value, controls[i]->revision))
                 throw std::runtime_error("Backend rejected a validated live parameter");
         }
         if (shouldPanic) backend.panic();
@@ -107,6 +113,7 @@ struct LiveSessionController::Impl {
                 backend = factory();
                 if (!backend) throw std::runtime_error("Live session backend is unavailable");
                 final.device = backend->prepare(options);
+                auto preparedHistory = backend->audioHistory();
                 final.sampleRate = final.device.sampleRate;
                 final.bufferFrames = final.device.bufferFrames;
                 {
@@ -114,6 +121,7 @@ struct LiveSessionController::Impl {
                     status.device = final.device;
                     status.sampleRate = final.sampleRate;
                     status.bufferFrames = final.bufferFrames;
+                    history = std::move(preparedHistory);
                 }
                 if (!stopping() && preparedHook) preparedHook(final.device);
                 if (!stopping() && options.initialParameters) {
@@ -255,7 +263,10 @@ bool LiveSessionController::start(const LiveMidiOptions& options) {
         impl_->stop = false;
         impl_->panic = false;
         impl_->pending.fill(std::nullopt);
+        impl_->controlRevision = 0;
         impl_->instrument = options.instrument;
+        impl_->history.reset();
+        impl_->captureOptions = options;
         impl_->status.stats.instrument = options.instrument;
         impl_->worker = std::thread([self = impl_.get(), options] { self->run(options); });
         return true;
@@ -284,18 +295,52 @@ void LiveSessionController::requestPanic() {
 }
 
 bool LiveSessionController::setParameter(LiveParameter parameter, float value) {
-    if (!validLiveParameter(parameter, value)) return false;
+    return setParameterTracked(parameter, value) != 0;
+}
+
+uint32_t LiveSessionController::setParameterTracked(LiveParameter parameter, float value) {
+    if (!validLiveParameter(parameter, value)) return 0;
     std::lock_guard lock(impl_->mutex);
-    if (!validLiveParameter(impl_->instrument, parameter, value)) return false;
+    if (!validLiveParameter(impl_->instrument, parameter, value)) return 0;
     if (impl_->status.state != LiveSessionState::Preparing && impl_->status.state != LiveSessionState::Running)
-        return false;
-    impl_->pending[static_cast<size_t>(parameter)] = value;
-    return true;
+        return 0;
+    if (impl_->controlRevision == std::numeric_limits<uint32_t>::max()) return 0;
+    const auto revision = ++impl_->controlRevision;
+    impl_->pending[static_cast<size_t>(parameter)] = Impl::Control{value, revision};
+    return revision;
 }
 
 LiveSessionSnapshot LiveSessionController::snapshot() const {
     std::lock_guard lock(impl_->mutex);
-    return impl_->status;
+    auto status = impl_->status;
+    if (impl_->history) {
+        status.captureTotalFrames = impl_->history->capturedFrames();
+        status.captureFrames = std::min(status.captureTotalFrames, impl_->history->historyFrames());
+        status.captureSampleRate = impl_->history->sampleRate();
+        status.captureDroppedFrames = impl_->history->droppedFrames();
+        status.captureFaulted = impl_->history->captureFaulted();
+    }
+    return status;
+}
+
+LiveCapturedAudio LiveSessionController::capture() const {
+    std::shared_ptr<const AudioHistory> history;
+    LiveCapturedAudio result;
+    {
+        std::lock_guard lock(impl_->mutex);
+        history = impl_->history;
+        result.state = impl_->status;
+        result.options = impl_->captureOptions;
+    }
+    if (!history) throw std::runtime_error("No audio history is available; start a console session first");
+    result.audio = history->snapshot();
+    if (result.audio.interleaved.empty()) throw std::runtime_error("No rendered audio has been captured yet");
+    result.state.captureFrames = result.audio.endFrame - result.audio.startFrame;
+    result.state.captureTotalFrames = result.audio.totalFrames;
+    result.state.captureSampleRate = result.audio.sampleRate;
+    result.state.captureDroppedFrames = result.audio.droppedFrames;
+    result.state.captureFaulted = result.audio.captureFaulted;
+    return result;
 }
 
 } // namespace mam::live

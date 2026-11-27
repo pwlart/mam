@@ -3,6 +3,8 @@
 #include "hardware/AudioDevices.hpp"
 #include "hardware/MidiDevices.hpp"
 #include "live/LiveSessionController.hpp"
+#include "live/LiveCaptureExport.hpp"
+#include "tools/CoreBuildInfo.hpp"
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +17,12 @@ using Json = nlohmann::json;
 struct MamConsole {
     LiveSessionController session;
     std::string bridgeError;
+};
+
+struct MamCapture {
+    AudioHistorySnapshot audio;
+    Json context;
+    std::string error;
 };
 
 namespace {
@@ -94,6 +102,7 @@ char* mam_console_parameters_json(void) {
                 {"instruments", std::move(supported)}, {"choices", std::move(choices)}});
         }
         return copyJson({{"schema_version", 2}, {"parameters", std::move(parameters)},
+            {"core_build", Json::parse(mamCoreBuildInfoJson())},
             {"instruments", {{{"id", 0}, {"name", "Acid"}, {"voices", 1}},
                              {{"id", 1}, {"name", "Poly"}, {"voices", 8}}}}});
     } catch (...) { return nullptr; }
@@ -110,9 +119,14 @@ char* mam_console_snapshot_json(MamConsole* console) {
             {"audio_started", snapshot.audioStarted}, {"cleanup_complete", snapshot.cleanupComplete},
             {"sample_rate_hz", snapshot.sampleRate}, {"buffer_frames", snapshot.bufferFrames},
             {"elapsed_seconds", snapshot.elapsedSeconds},
+            {"capture", {{"frames", snapshot.captureFrames}, {"total_frames", snapshot.captureTotalFrames},
+                {"sample_rate", snapshot.captureSampleRate}, {"dropped_frames", snapshot.captureDroppedFrames},
+                {"faulted", snapshot.captureFaulted}}},
             {"renderer", {{"active_note", stats.activeNote}, {"held_keys", stats.heldKeys},
                 {"instrument", static_cast<int>(stats.instrument)}, {"active_voices", stats.activeVoices},
                 {"stolen_voices", stats.stolenVoices}, {"parameter_values", stats.parameterValues},
+                {"gui_parameter_values", stats.guiParameterValues},
+                {"parameter_revisions", stats.parameterRevisions},
                 {"sustained_keys", stats.sustainedKeys}, {"sustain", stats.sustain},
                 {"amplitude_active", stats.amplitudeActive}, {"messages", stats.messages},
                 {"notes_started", stats.notesStarted}, {"meter_left", stats.meterLeft},
@@ -179,6 +193,7 @@ int mam_console_start_instrument(MamConsole* console, uint32_t output_id, int32_
         options.channel = channel;
         options.gainDb = values[static_cast<size_t>(LiveParameter::GainDb)];
         options.seconds = 0;
+        options.captureOutput = true;
         options.controls = controls;
         options.instrument = selected;
         options.initialSoundParameters = values;
@@ -197,9 +212,65 @@ void mam_console_panic(MamConsole* console) {
 }
 
 int mam_console_set_parameter(MamConsole* console, int parameter, float value) {
+    return mam_console_set_parameter_tracked(console, parameter, value) != 0;
+}
+
+uint32_t mam_console_set_parameter_tracked(MamConsole* console, int parameter, float value) {
     if (!console || parameter < 0 || parameter >= static_cast<int>(liveParameters.size())) return 0;
     try {
-        return console->session.setParameter(static_cast<LiveParameter>(parameter), value) ? 1 : 0;
+        return console->session.setParameterTracked(static_cast<LiveParameter>(parameter), value);
     } catch (...) { rememberException(console); return 0; }
 }
+
+MamCapture* mam_console_capture(MamConsole* console, const char* context_json) {
+    std::unique_ptr<MamCapture> capture;
+    try {
+        capture = std::make_unique<MamCapture>();
+        if (!console || !context_json) throw std::invalid_argument("Missing capture context");
+        const size_t length = strnlen(context_json, 65537);
+        if (length > 65536) throw std::invalid_argument("Capture context exceeds 64 KB");
+        auto context = Json::parse(context_json, context_json + length);
+        if (!context.is_object()) throw std::invalid_argument("Capture context must be an object");
+        auto result = console->session.capture();
+        capture->audio = std::move(result.audio);
+        const auto& stats = result.state.stats;
+        context["core_build"] = Json::parse(mamCoreBuildInfoJson());
+        context["metadata_scope"] = "Control snapshot near export, not a frame-aligned parameter history";
+        context["capture_source"] = "MAM renderer Float32 stereo after software gain/saturation; not microphone or measured interface output";
+        context["session_at_export"] = {{"state", stateName(result.state.state)},
+            {"instrument", static_cast<int>(result.options.instrument)}, {"channel", result.options.channel},
+            {"output_name", result.state.device.outputName}, {"source_name", result.state.device.sourceName},
+            {"hardware_buffer_frames", result.state.bufferFrames}, {"parameter_targets", stats.parameterValues},
+            {"gui_targets_consumed", stats.guiParameterValues}, {"messages", stats.messages},
+            {"parameter_revisions", stats.parameterRevisions},
+            {"notes_started", stats.notesStarted}, {"faults", stats.faults},
+            {"dropped_messages", stats.droppedMessages}, {"dropped_input_chunks", stats.droppedInputChunks},
+            {"active_voices", stats.activeVoices}, {"held_keys", stats.heldKeys}, {"sustain", stats.sustain}};
+        capture->context = std::move(context);
+        return capture.release();
+    } catch (const std::exception& error) {
+        if (capture) { try { capture->error = error.what(); return capture.release(); } catch (...) {} }
+    } catch (...) {}
+    return nullptr;
+}
+
+const char* mam_capture_error(const MamCapture* capture) {
+    if (!capture) return "No detached audio capture";
+    return capture->error.empty() ? nullptr : capture->error.c_str();
+}
+
+char* mam_capture_export(MamCapture* capture, const char* wav_path) {
+    try {
+        if (!capture) throw std::invalid_argument("No detached audio capture");
+        if (!capture->error.empty()) throw std::runtime_error(capture->error);
+        if (!wav_path || *wav_path == '\0') throw std::invalid_argument("Choose a WAV output file");
+        auto result = exportLiveCapture(capture->audio, wav_path, capture->context);
+        result["status"] = "ok";
+        return copyJson(result);
+    } catch (const std::exception& error) {
+        try { return copyJson({{"status", "error"}, {"error", error.what()}}); } catch (...) { return nullptr; }
+    } catch (...) { return nullptr; }
+}
+
+void mam_capture_destroy(MamCapture* capture) { delete capture; }
 }

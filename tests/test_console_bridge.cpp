@@ -19,6 +19,9 @@ TEST_CASE("console bridge creation and metadata never activate hardware") {
     const auto metadata = takeJson(mam_console_parameters_json());
     CHECK(metadata.at("schema_version") == 2);
     REQUIRE(metadata.at("parameters").size() == 12);
+    CHECK(metadata.at("core_build").at("component") == "core");
+    CHECK(metadata.at("core_build").at("version").is_string());
+    CHECK(metadata.at("core_build").at("git_revision").is_string());
     const auto& cutoff = metadata.at("parameters").at(0);
     CHECK(cutoff.at("id") == 0);
     CHECK(cutoff.at("minimum") == 80);
@@ -31,6 +34,9 @@ TEST_CASE("console bridge creation and metadata never activate hardware") {
     CHECK(initial.at("renderer").at("active_voices") == 0);
     CHECK(initial.at("renderer").at("stolen_voices") == 0);
     CHECK(initial.at("renderer").at("parameter_values").size() == 12);
+    CHECK(initial.at("renderer").at("parameter_revisions").size() == 12);
+    CHECK(initial.at("capture").at("frames") == 0);
+    CHECK(mam_console_set_parameter_tracked(console.get(), 0, 2400) == 0);
     // Invalid requests are rejected without ever invoking native discovery.
     CHECK(mam_console_start(console.get(), 0, 0, 1, -18, 74, 71, 1, "fixture", 800, 0.3f, 0.5f) == 0);
     CHECK(mam_console_start(console.get(), 1, 1, 1, -18, 74, 71, 1, "", 800, 0.3f, 0.5f) == 0);
@@ -39,6 +45,27 @@ TEST_CASE("console bridge creation and metadata never activate hardware") {
     CHECK(mam_console_set_parameter(console.get(), 0, std::numeric_limits<float>::quiet_NaN()) == 0);
     mam_console_panic(console.get());
     mam_console_stop(console.get());
+    CHECK(takeJson(mam_console_snapshot_json(console.get())).at("audio_started") == false);
+}
+
+TEST_CASE("console capture without audio reports an error without device activation") {
+    std::unique_ptr<MamConsole, decltype(&mam_console_destroy)> console(mam_console_create(), mam_console_destroy);
+    REQUIRE(console != nullptr);
+    for (const auto* context : {"{}", "[]", "bad json"}) {
+        std::unique_ptr<MamCapture, decltype(&mam_capture_destroy)> capture(mam_console_capture(console.get(), context), mam_capture_destroy);
+        REQUIRE(capture != nullptr);
+        REQUIRE(mam_capture_error(capture.get()) != nullptr);
+        const auto result = takeJson(mam_capture_export(capture.get(), "unused-debug-output.wav"));
+        CHECK(result.at("status") == "error");
+        CHECK_FALSE(result.at("error").get<std::string>().empty());
+    }
+    const std::string tooLarge(65537, 'x');
+    std::unique_ptr<MamCapture, decltype(&mam_capture_destroy)> oversized(mam_console_capture(console.get(), tooLarge.c_str()), mam_capture_destroy);
+    REQUIRE(oversized != nullptr);
+    CHECK(takeJson(mam_capture_export(oversized.get(), nullptr)).at("status") == "error");
+    CHECK(takeJson(mam_capture_export(nullptr, nullptr)).at("status") == "error");
+    CHECK(mam_capture_error(nullptr) != nullptr);
+    CHECK(takeJson(mam_console_snapshot_json(console.get())).at("state") == "idle");
     CHECK(takeJson(mam_console_snapshot_json(console.get())).at("audio_started") == false);
 }
 

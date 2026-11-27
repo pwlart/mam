@@ -17,6 +17,7 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Hardware diagnostics | Read-only inventory and explicitly selected input-only MIDI monitoring | Bounded callback storage, explicit losses, no audio activation or second producer on the audio command queue |
 | Live MIDI instruments | Explicit MIDI input and HAL stereo output; legacy Acid or fixed eight-voice Poly selected before activation | One audio consumer owns instrument/voice state; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
 | macOS console | SwiftUI values/commands through a replaceable backend and native C adapter | UI calls stay off audio; one owned session worker performs device lifecycle; restart requires completed cleanup |
+| Recent-output capture | GUI-only preallocated stereo ring; detached WAV/JSON export | Single audio producer, bounded snapshot retries, separate disk queue; capture failure never stops playback |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
 The device-free callback harness measures first/variable blocks and detects C++
@@ -45,6 +46,32 @@ retain finite limits. GUI parameter slots coalesce independently of the MIDI
 queue. A failed native disposal quarantines the process rather than freeing an
 active callback or allowing repeated retained contexts. Audio remains in the
 native backend; the planned RPC transport is not implemented or used by callbacks.
+
+Console commands carry controller receipts through the bounded handoff. The
+renderer consumes value/token together and publishes an atomic applied target
+with the consumed receipt. The UI sends changes immediately, coalesces pending
+updates, and protects newer requested values from older snapshots until their
+receipt is observed. MIDI may subsequently override a mapped target in the same
+block; acknowledgement does not promise that the GUI value wins. Applied target
+telemetry is distinct from per-sample smoothing and from an audible judgment.
+
+GUI capture allocates twelve seconds of stereo slots before activation and
+snapshots at most ten seconds of complete post-gain software output. Packed
+frames and slot generations are atomic, with a whole-block completed cursor.
+Readers never borrow writable plain sample storage, wait on the audio producer,
+or allocate from its callback. They either return a detached exact snapshot or
+fail after a bounded number of attempts. Faulted capture preserves its last
+complete history and reports dropped capture frames; it does not fail playback.
+Stopped history remains owned until a new session starts. Export freezes audio
+and context before destination selection; cancellation discards the detached
+snapshot. It serializes Float32 WAV and JSON away from the audio/control queues,
+refuses overwrite and labels context as observations at the Export click rather
+than a parameter event log.
+It records no microphone input and makes no hardware-output or latency claim.
+
+Console and core identify their own build-time version/revision/tag/dirty state.
+The core identity is compiled; console metadata is bundled. Runtime Git or a
+later checkout change cannot redefine the identity of a loaded application.
 
 The live parameter contract defines instrument applicability as well as stable
 IDs, ranges and defaults. Unsupported controls and fractional waveform IDs

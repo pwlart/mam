@@ -51,6 +51,15 @@ struct LiveSessionSnapshot {
     LiveSessionDeviceInfo device;
     LiveSessionMetrics metrics;
     LiveSessionCleanup cleanup;
+    uint64_t captureFrames = 0, captureTotalFrames = 0, captureDroppedFrames = 0;
+    double captureSampleRate = 0;
+    bool captureFaulted = false;
+};
+
+struct LiveCapturedAudio {
+    AudioHistorySnapshot audio;
+    LiveSessionSnapshot state;
+    LiveMidiOptions options;
 };
 
 // Every backend method runs on one owned control worker, never the UI/audio
@@ -63,7 +72,11 @@ public:
     virtual void activate() = 0;
     virtual void verifySelection() = 0;
     virtual LiveSessionMetrics metrics() const = 0;
+    virtual std::shared_ptr<const AudioHistory> audioHistory() const { return {}; }
     virtual bool setParameter(LiveParameter, float) = 0;
+    virtual bool setParameterTracked(LiveParameter parameter, float value, uint32_t) {
+        return setParameter(parameter, value);
+    }
     virtual void panic() = 0;
     virtual LiveSessionCleanup close() noexcept = 0;
 };
@@ -92,7 +105,13 @@ public:
     // Latest-value controls coalesce until the worker forwards them; MIDI
     // note events remain on their separate bounded inbox.
     bool setParameter(LiveParameter, float);
+    // Nonzero token identifies the admitted GUI command within this session.
+    // Renderer telemetry confirms consumption; zero means rejection.
+    uint32_t setParameterTracked(LiveParameter, float);
     LiveSessionSnapshot snapshot() const;
+    // Detaches recent output on a control thread; valid while running or after
+    // Stop. A new Start resets history. No backend/device calls or disk writes.
+    LiveCapturedAudio capture() const;
 
 private:
     struct Impl;

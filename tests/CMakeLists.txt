@@ -26,6 +26,12 @@ add_executable(mam_tests
     test_live_midi.cpp
     test_poly_synth.cpp
     test_live_poly.cpp
+    test_audio_history.cpp
+    test_live_capture_export.cpp
+    test_core_build_info.cpp
+    test_live_parameter_audio.cpp
+    test_live_capture.cpp
+    test_live_capture_lifecycle.cpp
     test_live_midi_cli.cpp
     test_live_watchdog.cpp
     test_live_audio_buffers.cpp
@@ -138,6 +144,7 @@ add_test(NAME cli.build_identity COMMAND ${CMAKE_COMMAND}
 set_tests_properties(cli.build_identity PROPERTIES TIMEOUT 15 LABELS tooling)
 add_test(NAME tooling.build_identity COMMAND ${CMAKE_COMMAND}
     -DGENERATOR_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/GenerateBuildIdentity.cmake
+    -DFINGERPRINT_SCRIPT=${PROJECT_SOURCE_DIR}/cmake/ConsoleSourceFingerprint.cmake
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/identity-fixture
     -P ${CMAKE_CURRENT_SOURCE_DIR}/build_identity.cmake)
 set_tests_properties(tooling.build_identity PROPERTIES TIMEOUT 60 LABELS tooling)

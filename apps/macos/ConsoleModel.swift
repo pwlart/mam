@@ -8,13 +8,19 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var snapshot = EngineSnapshot()
     @Published private(set) var parameters: [ParameterDescriptor] = []
     @Published private(set) var instruments: [InstrumentDescriptor] = []
+    @Published private(set) var coreBuild: BuildIdentity?
     @Published private(set) var instrument: ConsoleInstrument = .acid
     @Published private(set) var values: [Int: Float] = [:]
+    // Accepted UI intent is distinct from renderer state. A target stays here
+    // until a fresh snapshot proves that the audio consumer has seen it.
+    @Published private(set) var pendingControlTargets: [Int: Float] = [:]
     @Published private(set) var refreshing = false
     @Published private(set) var pendingStart = false
     @Published private(set) var terminating = false
     @Published private(set) var message = ""
     @Published private(set) var inventoryMessage = ""
+    @Published private(set) var captureBusy = false
+    @Published private(set) var captureMessage = ""
     @Published var presetBusy = false
     @Published var channel = 1
     @Published var cutoffCC = 74
@@ -26,7 +32,17 @@ final class ConsoleModel: ObservableObject {
     private var startedLoading = false
     private var editingParameters = Set<Int>()
     private var pendingParameters: [Int: Float] = [:]
+    private var pendingParameterOrder: [Int] = []
     private var parameterCommandInFlight = false
+    private var inFlightParameterID: Int?
+    private var parameterRevisions: [Int: UInt64] = [:]
+    private var acceptedParameterRevisions: [Int: UInt64] = [:]
+    private var expectedParameterTokens: [Int: UInt32] = [:]
+    private var nextParameterRevision: UInt64 = 0
+    private var stopRequested = false
+    private var preparedCapture: PreparedCapture?
+    private var captureSaving = false
+    private var captureEpoch: UInt64 = 0
     private var stateEpoch: UInt64 = 0
     private var startAcknowledged = false
 
@@ -43,8 +59,9 @@ final class ConsoleModel: ObservableObject {
         inventory.map { selection.canStart(in: $0) } == true
     }
     var selectedInstrument: InstrumentDescriptor? { instruments.first { $0.id == instrument } }
+    var canExportCapture: Bool { snapshot.capture.available && !captureBusy && !terminating }
     var visibleParameters: [ParameterDescriptor] { parameters.filter { $0.supports(instrument) } }
-    var canEditSound: Bool { !pendingStart && !terminating && snapshot.state != .preparing && snapshot.state != .stopping }
+    var canEditSound: Bool { !pendingStart && !terminating && !stopRequested && snapshot.state != .preparing && snapshot.state != .stopping }
     var validControlMap: Bool {
         let controls = [cutoffCC, resonanceCC, envelopeCC]
         return controls.allSatisfy { (0..<120).contains($0) && $0 != 64 } && Set(controls).count == 3
@@ -81,6 +98,7 @@ final class ConsoleModel: ObservableObject {
                 guard let self, !self.terminating else { return }
                 switch result {
                 case .success(let catalog) where catalog.valid:
+                    self.coreBuild = catalog.coreBuild
                     self.instruments = catalog.instruments.sorted { $0.id.rawValue < $1.id.rawValue }
                     self.parameters = catalog.parameters.sorted { $0.id < $1.id }
                     self.values = Dictionary(uniqueKeysWithValues: catalog.parameters.map { ($0.id, $0.defaultValue) })
@@ -131,7 +149,7 @@ final class ConsoleModel: ObservableObject {
         guard !active, selected != instrument, instruments.contains(where: { $0.id == selected }) else { return }
         instrument = selected
         values = Dictionary(uniqueKeysWithValues: parameters.map { ($0.id, $0.defaultValue) })
-        pendingParameters.removeAll()
+        clearControlIntent()
         editingParameters.removeAll()
         stateEpoch &+= 1
         message = ""
@@ -141,12 +159,13 @@ final class ConsoleModel: ObservableObject {
         guard canStart, let inventory, let output = inventory.output(for: selection.audioUID),
               let input = inventory.input(for: selection.midiID) else { return }
         pendingStart = true
+        stopRequested = false
         startAcknowledged = false
         stateEpoch &+= 1
         message = ""
         snapshot.error = ""
         editingParameters.removeAll()
-        pendingParameters.removeAll()
+        clearControlIntent()
         preferences.save(selection)
         let request = SessionRequest(outputID: output.id, outputUID: output.uid, sourceID: input.uniqueID, channel: UInt8(channel),
             cutoffCC: UInt8(cutoffCC), resonanceCC: UInt8(resonanceCC), envelopeCC: UInt8(envelopeCC),
@@ -164,7 +183,12 @@ final class ConsoleModel: ObservableObject {
         }
     }
 
-    func stop() { guard active else { return }; pendingParameters.removeAll(); backend.stop() }
+    func stop() {
+        guard active else { return }
+        stopRequested = true
+        clearControlIntent()
+        backend.stop()
+    }
     func panic() { guard snapshot.state == .running else { return }; backend.panic() }
 
     func setEditing(_ id: Int, active: Bool) {
@@ -180,29 +204,67 @@ final class ConsoleModel: ObservableObject {
         guard canEditSound, parameter.accepts(value, for: instrument),
               parameters.contains(where: { $0.id == parameter.id }) else { return }
         values[parameter.id] = value
-        if snapshot.state == .running { pendingParameters[parameter.id] = value }
+        nextParameterRevision &+= 1
+        parameterRevisions[parameter.id] = nextParameterRevision
+        if snapshot.state == .running {
+            if pendingParameters[parameter.id] == nil { pendingParameterOrder.append(parameter.id) }
+            pendingParameters[parameter.id] = value
+            pendingControlTargets[parameter.id] = value
+            flushParameter()
+        }
     }
 
-    // One poll and one bounded parameter batch can be in flight. Fast slider
-    // gestures coalesce on the UI thread; note events never use this path.
-    func poll() {
-        guard !terminating else { return }
-        if !parameterCommandInFlight, snapshot.state == .running,
-           let id = pendingParameters.keys.sorted().first, let value = pendingParameters.removeValue(forKey: id) {
-            parameterCommandInFlight = true
-            let commandEpoch = stateEpoch
-            backend.setParameter(id, value: value) { [weak self] accepted in
-                Task { @MainActor in
-                    guard let self, !self.terminating else { return }
-                    self.parameterCommandInFlight = false
-                    guard self.stateEpoch == commandEpoch else { return }
-                    if !accepted { self.message = "The parameter update was refused; its value has not been applied." }
+    private func clearControlIntent() {
+        pendingParameters.removeAll()
+        pendingParameterOrder.removeAll()
+        pendingControlTargets.removeAll()
+        acceptedParameterRevisions.removeAll()
+        expectedParameterTokens.removeAll()
+    }
+
+    // Control delivery does not depend on the view's polling task. There is
+    // one native call in flight and at most one latest pending value per ID.
+    // FIFO admission between IDs prevents a busy slider starving other controls.
+    private func flushParameter() {
+        guard !terminating, !stopRequested, !parameterCommandInFlight,
+              snapshot.state == .running, !pendingParameterOrder.isEmpty else { return }
+        let id = pendingParameterOrder.removeFirst()
+        guard let value = pendingParameters.removeValue(forKey: id),
+              let revision = parameterRevisions[id] else { return }
+        parameterCommandInFlight = true
+        inFlightParameterID = id
+        let commandEpoch = stateEpoch
+        backend.setParameterTracked(id, value: value) { [weak self] token in
+            Task { @MainActor in
+                guard let self, !self.terminating else { return }
+                self.parameterCommandInFlight = false
+                self.inFlightParameterID = nil
+                if self.stateEpoch == commandEpoch && !self.stopRequested {
+                    if let token {
+                        self.acceptedParameterRevisions[id] = revision
+                        self.expectedParameterTokens[id] = token
+                    } else {
+                        if self.parameterRevisions[id] == revision {
+                            self.pendingControlTargets.removeValue(forKey: id)
+                            self.expectedParameterTokens.removeValue(forKey: id)
+                        }
+                        self.message = "The parameter update was refused; its value has not been applied."
+                    }
                 }
+                self.flushParameter()
             }
         }
+    }
+
+    // A status poll observes application; it never gates command delivery.
+    func poll() {
+        guard !terminating else { return }
         guard !pollInFlight else { return }
         pollInFlight = true
         let requestedEpoch = stateEpoch
+        let requestedRevisions = parameterRevisions
+        let acceptedRevisions = acceptedParameterRevisions
+        let expectedTokens = expectedParameterTokens
         backend.snapshot { [weak self] result in
             Task { @MainActor in
                 guard let self, !self.terminating else { return }
@@ -212,9 +274,34 @@ final class ConsoleModel: ObservableObject {
                 case .success(let state):
                     self.snapshot = state
                     if self.startAcknowledged { self.pendingStart = false }
+                    if !state.state.active {
+                        self.stopRequested = false
+                        self.clearControlIntent()
+                    }
                     if state.state == .running && state.renderer.instrument == self.instrument {
-                        for parameter in self.visibleParameters where !self.parameterCommandInFlight && !self.editingParameters.contains(parameter.id) && self.pendingParameters[parameter.id] == nil {
-                            if let value = state.renderer.value(for: parameter.id), parameter.accepts(value, for: self.instrument) { self.values[parameter.id] = value }
+                        for parameter in self.visibleParameters {
+                            let id = parameter.id
+                            guard self.parameterRevisions[id] == requestedRevisions[id],
+                                  self.pendingParameters[id] == nil, self.inFlightParameterID != id else { continue }
+                            if let target = self.pendingControlTargets[id] {
+                                guard acceptedRevisions[id] == self.parameterRevisions[id] else { continue }
+                                if let token = expectedTokens[id], token > 0 {
+                                    // Equal values alone cannot distinguish A→B→A.
+                                    // This receipt must have reached the audio consumer.
+                                    guard state.renderer.parameterRevisions.count == 12,
+                                          state.renderer.parameterRevisions[id] >= token else { continue }
+                                } else {
+                                    let consumed = state.renderer.guiParameterValues.count == 12
+                                        ? state.renderer.guiParameterValues[id] : state.renderer.value(for: id)
+                                    guard consumed == target else { continue }
+                                }
+                                self.pendingControlTargets.removeValue(forKey: id)
+                                self.expectedParameterTokens.removeValue(forKey: id)
+                            }
+                            if !self.editingParameters.contains(id),
+                               let value = state.renderer.value(for: id), parameter.accepts(value, for: self.instrument) {
+                                self.values[id] = value
+                            }
                         }
                     }
                 case .failure(let failure): self.message = failure.message
@@ -226,7 +313,9 @@ final class ConsoleModel: ObservableObject {
     func shutdown(completion: @escaping @MainActor @Sendable () -> Void) {
         guard !terminating else { return }
         terminating = true
-        pendingParameters.removeAll()
+        captureEpoch &+= 1
+        preparedCapture = nil
+        clearControlIntent()
         backend.shutdown { Task { @MainActor in completion() } }
     }
 
@@ -243,7 +332,7 @@ final class ConsoleModel: ObservableObject {
             return
         }
         stateEpoch &+= 1
-        pendingParameters.removeAll()
+        clearControlIntent()
         editingParameters.removeAll()
         instrument = selected
         channel = migrated.channel
@@ -259,6 +348,68 @@ final class ConsoleModel: ObservableObject {
         // A sound choice preserves the player's controller/channel assignments.
         applyPreset(ConsolePreset(schemaVersion: 2, instrument: preset.instrument, channel: channel,
             cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC, parameters: preset.parameters))
+    }
+
+    func prepareCapture(completion: @escaping @MainActor @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {
+        guard canExportCapture else {
+            completion(.failure(ConsoleFailure(message: "Recent output is unavailable or an export is already open.")))
+            return
+        }
+        captureBusy = true
+        captureSaving = false
+        captureEpoch &+= 1
+        let requestedEpoch = captureEpoch
+        captureMessage = "Copying recent engine output…"
+        let request = CapturePreparationRequest(consoleBuild: BuildIdentity.consoleBundle(),
+            requestedPreset: makePreset(), pendingTargets: pendingControlTargets)
+        backend.prepareCapture(request) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                guard !self.terminating, self.captureEpoch == requestedEpoch else {
+                    completion(.failure(ConsoleFailure(message: "Capture preparation was cancelled.")))
+                    return
+                }
+                switch result {
+                case .success(let captured):
+                    self.preparedCapture = captured
+                    self.captureMessage = "Recent output is frozen. Choose where to save it."
+                    completion(.success(captured))
+                case .failure(let failure):
+                    self.captureBusy = false
+                    self.captureMessage = "Capture preparation failed: " + failure.message
+                    completion(.failure(failure))
+                }
+            }
+        }
+    }
+
+    func savePreparedCapture(_ captured: PreparedCapture, to url: URL) {
+        guard captureBusy, !captureSaving, !terminating, preparedCapture?.id == captured.id else { return }
+        captureSaving = true
+        preparedCapture = nil
+        captureMessage = "Saving frozen engine output…"
+        let savingEpoch = captureEpoch
+        captured.export(to: url) { [weak self] result in
+            Task { @MainActor in
+                guard let self, !self.terminating, self.captureEpoch == savingEpoch else { return }
+                self.captureBusy = false
+                self.captureSaving = false
+                switch result {
+                case .success(let exported):
+                    self.captureMessage = "Saved \(exported.frames) frames to \(exported.wavPath) with debug metadata."
+                case .failure(let failure):
+                    self.captureMessage = "Capture export failed: " + failure.message
+                }
+            }
+        }
+    }
+
+    func cancelPreparedCapture() {
+        guard captureBusy, !captureSaving else { return }
+        captureEpoch &+= 1
+        preparedCapture = nil
+        captureBusy = false
+        captureMessage = "Capture cancelled."
     }
 
     func report(_ failure: String) { message = failure }

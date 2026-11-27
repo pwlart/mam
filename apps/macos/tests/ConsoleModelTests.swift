@@ -229,6 +229,27 @@ struct ConsoleModelTests {
                 throw TestFailure(message: "Unknown state accepted")
             } catch is DecodingError { }
         }
+        try test("console and core build identities retain their own revision and dirty state") {
+            let data = Data(#"{"version":"0.1.0","git_revision":"abcdef1234567890","git_dirty":true,"git_tag":"preview","component":"core","build_type":"Debug"}"#.utf8)
+            let core = try JSONDecoder().decode(BuildIdentity.self, from: data)
+            try expect(core.label.contains("abcdef123456") && core.label.contains("modified") && core.label.contains("preview"), "Build identity lost revision, tag or dirty state")
+            let roundTrip = try JSONDecoder().decode(BuildIdentity.self, from: JSONEncoder().encode(core))
+            try expect(roundTrip.gitRevision == core.gitRevision && roundTrip.component == "core", "Export changed compiled identity")
+            try expect(BuildIdentity().label.contains("unknown") && BuildIdentity().label.contains("unverified"), "Missing build data claimed a clean checkout")
+        }
+        try test("capture status and command receipts decode without implying recording input") {
+            let json = #"{"state":"stopped","restart_allowed":true,"audio_started":true,"capture":{"frames":44100,"total_frames":88200,"sample_rate":44100,"dropped_frames":0,"faulted":false},"renderer":{"parameter_revisions":[9],"gui_parameter_values":[null]}}"#
+            let state = try JSONDecoder().decode(EngineSnapshot.self, from: Data(json.utf8))
+            try expect(state.capture.available && state.capture.seconds == 1 && state.capture.totalFrames == 88200, "Stopped history lost its frame/rate metadata")
+            try expect(state.renderer.parameterRevisions == [9] && state.renderer.guiParameterValues[0] == nil, "Callback receipt/null GUI target lost")
+        }
+        try test("capture context preserves requested sound and pending controls") {
+            let descriptors = try catalog().parameters
+            guard let preset = FactorySound.polyKeys.preset(using: descriptors) else { throw TestFailure(message: "Factory fixture missing") }
+            let request = CapturePreparationRequest(consoleBuild: BuildIdentity(), requestedPreset: preset, pendingTargets: [0: 2400])
+            let object = try JSONSerialization.jsonObject(with: request.contextData()) as? [String: Any]
+            try expect(object?["console_build"] != nil && object?["requested_preset_at_export"] != nil && object?["pending_control_targets_at_export"] != nil, "Capture context lost debugging state")
+        }
         print("\(cases) device-free console model cases passed")
     }
 }

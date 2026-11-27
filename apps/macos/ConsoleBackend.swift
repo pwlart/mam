@@ -5,6 +5,22 @@ struct ConsoleFailure: Error, LocalizedError, Sendable {
     var errorDescription: String? { message }
 }
 
+// The native adapter owns the detached PCM behind this type-erased operation.
+// Saving never asks the playing engine for another snapshot. Dropping the
+// value after cancellation releases the detached data without file I/O.
+struct PreparedCapture: Sendable {
+    let id = UUID()
+    private let write: @Sendable (String, @escaping @Sendable (Result<CaptureExportResult, ConsoleFailure>) -> Void) -> Void
+
+    init(write: @escaping @Sendable (String, @escaping @Sendable (Result<CaptureExportResult, ConsoleFailure>) -> Void) -> Void) {
+        self.write = write
+    }
+
+    func export(to url: URL, completion: @escaping @Sendable (Result<CaptureExportResult, ConsoleFailure>) -> Void) {
+        write(url.path, completion)
+    }
+}
+
 struct SessionRequest: Sendable {
     let outputID: UInt32
     let outputUID: String
@@ -31,5 +47,18 @@ protocol ConsoleBackend: AnyObject, Sendable {
     func stop()
     func panic()
     func setParameter(_ id: Int, value: Float, completion: @escaping @Sendable (Bool) -> Void)
+    // Positive receipts identify native requests. Zero means a legacy backend
+    // accepted an untracked request; nil means rejection.
+    func setParameterTracked(_ id: Int, value: Float, completion: @escaping @Sendable (UInt32?) -> Void)
+    func prepareCapture(_ request: CapturePreparationRequest, completion: @escaping @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void)
     func shutdown(_ completion: @escaping @Sendable () -> Void)
+}
+
+extension ConsoleBackend {
+    func setParameterTracked(_ id: Int, value: Float, completion: @escaping @Sendable (UInt32?) -> Void) {
+        setParameter(id, value: value) { accepted in completion(accepted ? 0 : nil) }
+    }
+    func prepareCapture(_ request: CapturePreparationRequest, completion: @escaping @Sendable (Result<PreparedCapture, ConsoleFailure>) -> Void) {
+        completion(.failure(ConsoleFailure(message: "This backend does not support audio-history export.")))
+    }
 }

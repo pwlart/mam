@@ -98,11 +98,33 @@ add_library(mam_hardware STATIC src/hardware/AudioDevices.cpp src/hardware/MidiD
 target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_midi_client mam_midi_report Threads::Threads
     "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_hardware PRIVATE -fblocks)
-add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/PolySynth.cpp src/live/LiveSessionWatchdog.cpp)
+add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/PolySynth.cpp
+    src/live/AudioHistory.cpp src/live/LiveSessionWatchdog.cpp src/tools/CoreBuildInfo.cpp)
 target_link_libraries(mam_live_core PUBLIC mam_midi)
+add_custom_target(mam_core_build_identity
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/CoreBuildIdentity.hpp
+        -DJSON_OUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/CoreBuildIdentity.json
+        -DSYMBOL_PREFIX=mamCoreBuild -DCOMPONENT=core
+        -DVERSION=${PROJECT_VERSION}
+        -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID}
+        -DCOMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}
+        -DBUILD_TYPE=$<CONFIG>
+        -DASAN=${MAM_ENABLE_ASAN} -DUBSAN=${MAM_ENABLE_UBSAN}
+        -DTSAN=${MAM_ENABLE_TSAN} -DLTO=${MAM_ENABLE_LTO}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildIdentity.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/CoreBuildIdentity.hpp
+               ${CMAKE_CURRENT_BINARY_DIR}/generated/CoreBuildIdentity.json
+    VERBATIM)
+add_dependencies(mam_live_core mam_core_build_identity)
+target_include_directories(mam_live_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/ConsoleProjectVersion.txt
+    CONTENT "${PROJECT_VERSION}\n")
 add_library(mam_live_cli STATIC src/app/LiveMidiCli.cpp)
-add_library(mam_live_platform STATIC src/live/LiveMidiSession.cpp src/live/LiveSessionController.cpp src/live/LiveAudioBuffers.cpp)
-target_link_libraries(mam_live_platform PRIVATE mam_live_core mam_midi_client mam_dependencies Threads::Threads
+add_library(mam_live_platform STATIC src/live/LiveMidiSession.cpp src/live/LiveSessionController.cpp
+    src/live/LiveAudioBuffers.cpp src/live/LiveCaptureExport.cpp)
+target_link_libraries(mam_live_platform PRIVATE mam_live_core mam_io mam_midi_client mam_dependencies Threads::Threads
     "-framework AudioToolbox" "-framework AudioUnit" "-framework CoreAudio"
     "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_live_platform PRIVATE -fblocks)

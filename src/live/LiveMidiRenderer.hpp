@@ -2,6 +2,7 @@
 
 #include "LiveMidiControlMap.hpp"
 #include "LiveParameters.hpp"
+#include "AudioHistory.hpp"
 #include "PolySynth.hpp"
 #include "../hardware/MidiInbox.hpp"
 #include "../instruments/tb303/Tb303ExtSynth.hpp"
@@ -20,6 +21,10 @@ struct LiveMidiStats {
     uint64_t droppedMessages = 0, droppedInputChunks = 0, streamDiscontinuities = 0;
     uint64_t malformedBytes = 0, interruptedMessages = 0;
     float peak = 0;
+    // Last GUI target actually consumed, independent of subsequent MIDI CCs.
+    // NaN means no GUI target has yet been consumed for this parameter.
+    std::array<float, liveParameterCount> guiParameterValues{};
+    std::array<uint32_t, liveParameterCount> parameterRevisions{};
     // Latest completed block (not a peak-hold meter or an atomic snapshot of
     // every field below). Both instruments render mono duplicated into L/R.
     float meterLeft = 0, meterRight = 0;
@@ -46,14 +51,15 @@ struct LiveMidiStats {
 class LiveMidiRenderer {
 public:
     LiveMidiRenderer(double sampleRate, uint32_t maxFrames, uint8_t channel, float gainDb,
-                     LiveMidiControlMap controls = {}, LiveInstrument instrument = LiveInstrument::Acid);
+                     LiveMidiControlMap controls = {}, LiveInstrument instrument = LiveInstrument::Acid,
+                     AudioHistory* history = nullptr);
     void receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept;
     bool renderBlock(std::span<float> interleavedStereo, uint32_t frames) noexcept;
     void requestStop() noexcept;
     // Coalescing latest-value requests, independent of the MIDI inbox. Finite
     // in-range requests are applied before MIDI at the next nonzero block;
     // MIDI in that block wins conflicting filter targets. No queue or wait.
-    bool setParameter(LiveParameter parameter, float value) noexcept;
+    bool setParameter(LiveParameter parameter, float value, uint32_t revision = 0) noexcept;
     // At the next nonzero block: clear held/sustained voices, discard at most
     // inbox capacity complete messages (including all queued at observation),
     // and silence that block. Arrivals after this drain play on later blocks.
@@ -79,6 +85,7 @@ private:
     void applyParameters() noexcept;
     void updatePolyParameters() noexcept;
     float renderAcidSample() noexcept;
+    void capture(std::span<const float> output, uint32_t frames) noexcept;
     bool inputFault() const noexcept;
     bool fail(std::span<float> output) noexcept;
 
@@ -89,6 +96,10 @@ private:
     hardware::MidiInbox inbox_;
     Tb303ExtSynth synth_;
     PolySynth poly_;
+    AudioHistory* const history_; // Prepared owner outlives every render call.
+    std::array<float, liveParameterCount> guiTargets_{}; // Audio-consumer owned.
+    std::array<uint32_t, liveParameterCount> guiRevisions_{};
+    std::array<std::atomic<float>, liveParameterCount> publishedGuiValues_{};
     std::array<Key, 128> keys_{};
     const uint32_t maxFrames_;
     const uint8_t channel_;
@@ -116,8 +127,9 @@ private:
     std::atomic<uint32_t> voiceState_{0};
     std::atomic<float> peak_{0};
     std::atomic<float> meter_{0};
-    std::array<std::atomic<float>, liveParameterCount> parameterRequests_{};
-    std::array<std::atomic<float>, liveParameterCount> publishedParameters_{};
+    std::array<std::atomic<uint64_t>, liveParameterCount> parameterRequests_{};
+    // Per-parameter applied target + consumed command revision in one word.
+    std::array<std::atomic<uint64_t>, liveParameterCount> publishedControls_{};
     std::atomic<uint64_t> stolenVoices_{0};
     std::atomic<bool> panicRequested_{false};
     std::atomic<uint64_t> panicDiscardedMessages_{0};

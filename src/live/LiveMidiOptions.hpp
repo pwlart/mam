@@ -28,6 +28,8 @@ struct LiveMidiOptions {
     // validated before device access; unused controls must keep their defaults.
     LiveInstrument instrument = LiveInstrument::Acid;
     std::optional<std::array<float, liveParameterCount>> initialSoundParameters;
+    // Console debugging captures generated output only, never an input device.
+    bool captureOutput = false;
 };
 
 } // namespace mam::live
