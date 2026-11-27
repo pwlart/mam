@@ -51,8 +51,22 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 364 native CTest cases: 331 doctest units and 33
+The current development suite has 365 native CTest cases: 331 doctest units and 34
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
+The console launcher fixture uses fake commands from a path containing spaces;
+it verifies explicit opening, preserved existing bundles and failure propagation
+without activating a device. Repository hygiene has a separate Python standard
+library regression suite, also run by the repository CI job:
+
+```sh
+python3 tools/test_check_repository.py
+python3 tools/check_repository.py
+```
+
+The boundary checks reject documentation links outside the checkout, including
+encoded paths, reference links and symlink escapes. Python remains optional for
+the native build/test suite.
+
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
 

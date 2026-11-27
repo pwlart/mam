@@ -1,0 +1,62 @@
+# Verification records
+
+This index separates software results, device observations and human acceptance.
+Historical entries below were curated on 27 November 2026 from retained
+development reports; they were not rerun by writing this document. They are
+summaries, not a claim that private raw logs or captures are available publicly.
+The [migration ledger](../DOCUMENTATION-MIGRATION.md) records their provenance.
+
+For current commands, supported fixtures and known measurement limits, use
+[TESTING](../TESTING.md). For current work, use [HANDOVER](../../HANDOVER.md).
+
+## Historical software checkpoints
+
+| Date / source | Recorded result | Scope and limits |
+| --- | --- | --- |
+| 23 Nov · `b85f541` | 67 native cases in default/debug/ASan/UBSan/TSan; Python preset 68 CTest entries including 69 pytest cases; four generated PCM renders exact against the community baseline | CLI/session extraction and bounded scheduling; no device deadline claim |
+| 26 Nov · `dd1b409` | 262 native cases in all five native configurations; Release/LTO build and saved-render comparisons | Compiled Graph boundary; no new routing/topology/timing semantics |
+| 27 Nov · `0d99d39` | 317 native cases in all five configurations; generated Acid compatibility and Poly voice tests | New Poly behavior requires listening; default Acid preservation does not prove every controller/device case |
+| 27 Nov · `7a9571e` | 354 native cases in all five configurations and 51 Swift cases; parameter impact, exact capture/PCM and receipt checks | Reproduced stale rollback repaired; historical physical cause not universally established |
+| 27 Nov · `2a6d924` | 364 native cases in all five configurations and 59 Swift cases | Generated waveform/spectrum, concurrency and stale-state fixtures; no played-note GUI audition in that record |
+| 27 Nov · `36f26b0` | 364 native Release/LTO cases and 61 optimized Swift cases | Dedicated local Release candidate; no notarization, distribution or Release hardware audition |
+| 27 Nov · `d8deeb6` | 364 native default cases and 65 optimized Swift cases; captured-window before/after drawing | Auto visual scale repair; PCM and gain unchanged; capture was analyzed rather than auditioned |
+| 27 Nov · `be82b27` | 65 Swift cases, clean Release build/signature and source checks | Build-label change; native suite was not rerun because native source was unchanged |
+
+These counts describe those checkpoints, not a requirement that a future suite
+keep the same count. A successful local build does not establish hosted CI for
+that revision. The [CI guide](../CI.md) records runner-acquisition failures and
+the distinction between ARM, Intel, local and hosted evidence.
+
+## Historical device and human evidence
+
+| Date / checkpoint | Observation or response | What remains separate |
+| --- | --- | --- |
+| 26 Nov · `a09ea4f` | UR22C/Xboard 25 basic audible operation and release; listener confirmed disappearance of the reported background tone | Factory knob mapping, full controls, latency and recovery |
+| 26 Nov · `d205939` | Repeated GUI discovery and a running UR22C session with incoming notes after the CoreMIDI lifetime repair | Complete disconnect/reconnect, startup cancellation and repeated stop/quit coverage |
+| 27 Nov · `5c59453` | A silent UR22C session showed Live mode and advancing captured audio | No played-note waveform in that observation |
+| 27 Nov · `be82b27` runtime baseline | Maintainer confirmed that the current console works after the waveform/build-label fixes | Response did not enumerate Poly chords, ninth-note stealing, each CC or device recovery |
+
+UR22C/Xboard 25 evidence is a tested setup, not a hardware requirement. Raw
+endpoint IDs, inventories, performances and personal capture filenames remain
+outside public source. The current audio path applies input at callback
+boundaries; none of these results measures end-to-end latency.
+
+## Recording a new result
+
+Each new verification report should include:
+
+- Source revision and clean/modified status; independent Console/Core build
+  identities for app checks; compiler, configuration and relevant architecture.
+- Exact commands or fixture names, result counts/failures/skips, and declared
+  scope. Name unrun checks instead of inheriting a prior pass silently.
+- Compatibility evidence for a mechanical move, or the intended audible
+  difference for a behavior change. Use generated, redistributable fixtures.
+- Device actions and human feedback only when actually performed/received;
+  distinguish observation, measurement and listening.
+- Remaining limitations and next reproducible check. Keep publication status
+  separate from software or musical acceptance.
+
+Store small portable summaries here. Raw build outputs, generated audio and
+private captures stay in ignored local storage or explicitly managed CI
+artifacts. Do not create links that require a parent checkout. Refer to source
+commits and public contracts rather than copying raw historical audit trees.

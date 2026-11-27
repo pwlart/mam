@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Own portable build/open/hardware/play launchers within MAM. The safe console
+  wrapper creates fresh candidates and opens only an explicitly selected app.
+- Curate engineering decisions, verification history, design principles and a
+  complete documentation migration ledger. Reject Markdown links escaping the
+  repository, with generated regression coverage in repository CI.
 - Add a standalone current handover and staged repository/UI/MIDI plan; curate
   portable knowledge while retaining private production evidence separately.
   The proposed HUD, MIDI Learn and virtual MIDI output are not implemented.

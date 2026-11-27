@@ -124,6 +124,9 @@ add_test(NAME tooling.live_midi_launcher COMMAND ${MAM_BASH}
     ${CMAKE_CURRENT_SOURCE_DIR}/check_live_midi_launcher.sh
     ${PROJECT_SOURCE_DIR}/tools/play_midi.sh ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(tooling.live_midi_launcher PROPERTIES TIMEOUT 60 LABELS tooling)
+add_test(NAME tooling.console_launcher COMMAND ${MAM_BASH}
+    ${CMAKE_CURRENT_SOURCE_DIR}/check_console_launcher.sh)
+set_tests_properties(tooling.console_launcher PROPERTIES TIMEOUT 60 LABELS tooling)
 add_executable(mam_session_export_inspector session_export_cli.cpp)
 mam_configure_target(mam_session_export_inspector)
 foreach(case IN ITEMS mono_even mono_odd stereo_odd default_stereo mono_loop stereo_loop pcm16 pcm24

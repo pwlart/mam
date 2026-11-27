@@ -11,6 +11,10 @@ are visible separately in the app.
 
 ## Build and open
 
+For the portable Finder commands and a build wrapper that refuses existing
+output directories, see [local launchers](LAUNCHERS.md). Building and opening
+are separate actions. The lower-level commands below remain supported.
+
 Requires macOS 14 or newer, a Swift 6 compiler and macOS SDK, CMake and Ninja.
 Builds are offline; no package installation, account or signing identity is
 required. Local builds use ad-hoc signing and are not notarized releases.

@@ -123,7 +123,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check repository hygiene
-        run: python3 tools/check_repository.py
+        run: |
+          python3 tools/test_check_repository.py
+          python3 tools/check_repository.py
       - name: Install pinned actionlint
         run: |
           curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \

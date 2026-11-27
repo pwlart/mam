@@ -99,6 +99,8 @@ unavailable; the optional Python preflight is separate.
 | Goal | Start here |
 | --- | --- |
 | Continue development or review the next UI/MIDI work | [Current pickup](HANDOVER.md) and [standalone console/MIDI plan](docs/plans/STANDALONE-CONSOLE-MIDI.md) |
+| Build/open a local app or run hardware helpers | [Portable launchers](docs/LAUNCHERS.md) |
+| Understand decisions and their evidence | [Engineering decisions](docs/decisions/README.md) and [verification](docs/verification/README.md) |
 | Build, configure and render | [Getting started](docs/GETTING-STARTED.md) |
 | Understand commands | [CLI guide](docs/CLI.md) |
 | Make a sample-free study | [DigitalMania recipes](examples/digitalmania/README.md) |

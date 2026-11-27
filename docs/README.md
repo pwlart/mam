@@ -7,6 +7,11 @@ For development continuity, read [the current pickup](../HANDOVER.md) and the
 
 | Topic | Reference |
 | --- | --- |
+| Portable Finder commands and safe build/open workflow | [Local launchers](LAUNCHERS.md) |
+| Documentation ownership and retained history | [Migration ledger](DOCUMENTATION-MIGRATION.md) |
+| Engineering rationale and compatibility choices | [Decision index](decisions/README.md) |
+| Scoped software/device/listening evidence | [Verification index](verification/README.md) |
+| UI hierarchy, visual vocabulary and accessibility | [Console design](DESIGN.md) |
 | Commands and failure behavior | [CLI](CLI.md) |
 | Read-only device discovery and MIDI input monitoring | [Hardware diagnostics](HARDWARE-DIAGNOSTICS.md) |
 | Play an explicitly routed live acid voice | [Live MIDI](LIVE-MIDI.md) |

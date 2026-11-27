@@ -4,28 +4,55 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = {".wav", ".aiff", ".aif", ".caf", ".mp3", ".m4a", ".flac", ".ogg", ".opus",
          ".mp4", ".mov", ".zip", ".gz", ".tar", ".bundle", ".o", ".a", ".dylib", ".pfx", ".p12"}
 BUILD_PART = re.compile(r"^(build(?:[.-].*)?|\.venv|__pycache__|\.pytest_cache|dist)$")
 HOME_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+/")
-LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^)]*)?\)")
+LINK = re.compile(r"!?\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*)?\)")
+REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)", re.MULTILINE)
 CREDENTIAL_NAMES = {".netrc", ".npmrc", ".pypirc", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa"}
 
 
-def source_files():
-    result = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached",
+def source_files(root):
+    result = subprocess.run(["git", "-C", str(root), "ls-files", "--cached",
                              "--others", "--exclude-standard", "-z"],
                             check=True, capture_output=True)
-    return sorted({ROOT / name.decode() for name in result.stdout.split(b"\0") if name})
+    return sorted({root / name.decode() for name in result.stdout.split(b"\0") if name})
 
 
-def check():
+def local_link_error(root, document, target):
+    """Check portable local links, including encoded paths and symlink escapes."""
+    target = target.removeprefix("<").removesuffix(">")
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        return f"malformed link {target}"
+    if parsed.scheme and parsed.scheme != "file":
+        return None
+    if not parsed.path and not parsed.scheme and not parsed.netloc:
+        return None  # Same-document anchor or query.
+    path = unquote(parsed.path)
+    if parsed.scheme == "file" or parsed.netloc or Path(path).is_absolute():
+        return f"nonportable local link {target}"
+    try:
+        destination = (document.parent / path).resolve()
+        if not destination.is_relative_to(root.resolve()):
+            return f"link escapes repository {target}"
+        if not destination.exists():
+            return f"missing relative link {target}"
+    except (OSError, RuntimeError, ValueError):
+        return f"unresolvable relative link {target}"
+    return None
+
+
+def check(root=ROOT):
     errors = []
-    paths = source_files()
+    paths = source_files(root)
     for path in paths:
-        relative = path.relative_to(ROOT)
+        relative = path.relative_to(root)
         if not path.exists():
             errors.append(f"{relative}: indexed file missing")
             continue
@@ -49,12 +76,10 @@ def check():
         if not relative.parts[0] == "vendor" and HOME_PATH.search(text):
             errors.append(f"{relative}: personal home-directory path")
         if path.suffix.lower() == ".md":
-            for target in LINK.findall(text):
-                if "://" in target or target.startswith(("mailto:", "#")):
-                    continue
-                target = target.split("#", 1)[0].split("?", 1)[0]
-                if target and not (path.parent / target).exists():
-                    errors.append(f"{relative}: missing relative link {target}")
+            for target in LINK.findall(text) + REFERENCE.findall(text):
+                error = local_link_error(root, path, target)
+                if error:
+                    errors.append(f"{relative}: {error}")
     for error in errors:
         print(error, file=sys.stderr)
     print(f"Repository hygiene: {len(paths)} files, {len(errors)} errors.")
