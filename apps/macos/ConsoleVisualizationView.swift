@@ -2,7 +2,9 @@ import SwiftUI
 
 @MainActor
 private final class WaveformDisplaySettings: ObservableObject {
-    @Published var zoom: Double = 4
+    // nil selects bounded visual autoscaling; stored PCM is never changed.
+    @Published var fixedZoom: Double?
+    @Published var automaticScale = WaveformAutoScale()
 }
 
 // Presentation only. Native analysis observes generated output; no view state
@@ -14,7 +16,7 @@ struct LiveSignalVisualization: View {
     let message: String
     let setHeld: (Bool) -> Void
     @StateObject private var display = WaveformDisplaySettings()
-    private var waveformZoom: Double { display.zoom }
+    private var waveformZoom: Double { display.fixedZoom ?? display.automaticScale.zoom(for: snapshot) }
 
     private let blue = Color(red: 0.18, green: 0.70, blue: 0.96)
     private let pink = Color(red: 0.93, green: 0.22, blue: 0.65)
@@ -58,13 +60,19 @@ struct LiveSignalVisualization: View {
                 Spacer()
                 Text("Zoom")
                 HStack(spacing: 2) {
+                    Button("Auto") { display.fixedZoom = nil }
+                        .buttonStyle(.plain).padding(.horizontal, 7).padding(.vertical, 4)
+                        .foregroundStyle(display.fixedZoom == nil ? blue : .secondary)
+                        .background(.white.opacity(display.fixedZoom == nil ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 3))
+                        .accessibilityLabel("Automatic waveform zoom")
+                        .accessibilityValue(display.fixedZoom == nil ? "Selected" : "Not selected")
                     ForEach([1.0, 4.0, 16.0], id: \.self) { factor in
-                        Button("\(Int(factor))×") { display.zoom = factor }
+                        Button("\(Int(factor))×") { display.fixedZoom = factor }
                             .buttonStyle(.plain).padding(.horizontal, 7).padding(.vertical, 4)
-                            .foregroundStyle(waveformZoom == factor ? blue : .secondary)
-                            .background(.white.opacity(waveformZoom == factor ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 3))
+                            .foregroundStyle(display.fixedZoom == factor ? blue : .secondary)
+                            .background(.white.opacity(display.fixedZoom == factor ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 3))
                             .accessibilityLabel("Waveform zoom \(Int(factor)) times")
-                            .accessibilityValue(waveformZoom == factor ? "Selected" : "")
+                            .accessibilityValue(display.fixedZoom == factor ? "Selected" : "Not selected")
                     }
                 }.help("Visual magnification only; audio and spectrum levels stay unchanged")
             }
@@ -76,8 +84,10 @@ struct LiveSignalVisualization: View {
                         .accessibilityLabel("Displayed audio position")
                         .accessibilityValue(String(format: "%.2f seconds", snapshot.audioSeconds))
                     Spacer()
-                    if running && !held && snapshot.waveformPeak == 0 {
-                        Text("Silent output · play a MIDI note")
+                    Text(snapshot.waveformPeak > 0
+                         ? String(format: "Peak %.1f dBFS", 20 * log10(Double(snapshot.waveformPeak))) : "Silent output")
+                    if display.fixedZoom == nil {
+                        Text(String(format: "Auto %.1f×", waveformZoom))
                     }
                 } else {
                     Text(running ? "Waiting for the first audio frame…" : "Live is selected. Press Start, then play a MIDI note.")
@@ -105,6 +115,9 @@ struct LiveSignalVisualization: View {
                 Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .onChange(of: snapshot.endFrame, initial: true) { _, _ in
+            display.automaticScale.observe(snapshot)
         }
     }
 

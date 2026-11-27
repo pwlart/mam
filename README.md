@@ -81,7 +81,8 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
   Both read recent generated output without changing it. **Live** is selected
   by default; **Hold** freezes only the view. Audio position advances with new
   frames, and silent output is identified explicitly.
-  Waveform-only zoom offers 1×, 4× (default) and 16× with a labelled amplitude scale.
+  Waveform zoom defaults to bounded Auto scaling, with fixed 1×/4×/16× choices,
+  a labelled amplitude range, visual gain and the unscaled signal peak.
   The spectrum is an EQ-style frequency visualization, not an audio equalizer.
 
 Musical development now leads the [roadmap](docs/ROADMAP.md): playable

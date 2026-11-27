@@ -69,3 +69,66 @@ struct LiveVisualizationSnapshot: Codable, Sendable {
         return abs(previousHigh - 20000) < 0.001
     }
 }
+
+// Visual gain only: no sample, meter or spectrum value is rewritten. The
+// observed audio cursor supplies elapsed time, so Hold also holds this scale.
+struct WaveformAutoScale: Sendable {
+    private static let fallbackZoom: Double = 4
+    private static let minimumPeak: Double = 0.00001
+    private static let maximumZoom: Double = 256
+    private var lastFrame: UInt64?
+    private var lastRate: Double?
+    private var gain = fallbackZoom
+    private var hasSignalReference = false
+
+    mutating func observe(_ snapshot: LiveVisualizationSnapshot) {
+        guard snapshot.available else { self = Self(); return }
+        guard let peak = usablePeak(snapshot) else { return }
+        if startsStream(snapshot) {
+            gain = peak >= Self.minimumPeak ? target(for: peak) : Self.fallbackZoom
+            hasSignalReference = peak >= Self.minimumPeak
+            lastFrame = snapshot.endFrame
+            lastRate = snapshot.sampleRate
+            return
+        }
+        let elapsed = Double(snapshot.endFrame - (lastFrame ?? snapshot.endFrame)) / snapshot.sampleRate
+        lastFrame = snapshot.endFrame
+        // Silence and near-zero noise do not drive increasing magnification.
+        guard peak >= Self.minimumPeak else { return }
+        let desired = target(for: peak)
+        if !hasSignalReference || desired < gain {
+            gain = desired
+        } else {
+            // Immediate reduction protects louder transients; a one-second
+            // release time constant avoids chasing every small amplitude dip.
+            gain += (desired - gain) * (1 - exp(-elapsed))
+        }
+        hasSignalReference = true
+    }
+
+    func zoom(for snapshot: LiveVisualizationSnapshot) -> Double {
+        guard snapshot.available else { return Self.fallbackZoom }
+        guard let peak = usablePeak(snapshot) else { return gain }
+        if startsStream(snapshot) || !hasSignalReference {
+            return peak >= Self.minimumPeak ? target(for: peak) : Self.fallbackZoom
+        }
+        // SwiftUI can draw a fresh snapshot before its onChange observation.
+        // Keep that first frame useful and protect against a louder transient.
+        return peak >= Self.minimumPeak ? min(gain, target(for: peak)) : gain
+    }
+
+    private func startsStream(_ snapshot: LiveVisualizationSnapshot) -> Bool {
+        guard let frame = lastFrame, let rate = lastRate else { return true }
+        return rate != snapshot.sampleRate || snapshot.endFrame < frame
+    }
+
+    private func usablePeak(_ snapshot: LiveVisualizationSnapshot) -> Double? {
+        guard snapshot.sampleRate.isFinite, snapshot.sampleRate > 0 else { return nil }
+        let peak = Double(snapshot.waveformPeak)
+        return peak.isFinite && peak >= 0 ? peak : nil
+    }
+
+    private func target(for peak: Double) -> Double {
+        min(Self.maximumZoom, max(1, 0.8 / peak))
+    }
+}

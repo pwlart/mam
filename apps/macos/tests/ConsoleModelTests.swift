@@ -285,6 +285,88 @@ struct ConsoleModelTests {
             value.bands[19].supported = true
             try expect(!value.valid, "Band above Nyquist reported measurable energy")
         }
+        try test("auto waveform zoom makes quiet output visible on its first frame without changing it") {
+            var value = fixtureVisualization()
+            let peak: Float = 0.0136341415
+            value.waveformLeft = Array(repeating: WaveformColumn(min: -peak, max: peak), count: 256)
+            value.waveformRight = value.waveformLeft
+            let before = try JSONEncoder().encode(value)
+            var scale = WaveformAutoScale()
+            let first = scale.zoom(for: value)
+            try expect(first > 58 && first < 60, "Quiet output did not receive useful first-frame magnification")
+            try expect(abs(Double(peak) * first - 0.8) < 0.00001, "Quiet waveform remained at a nearly flat visible height")
+            scale.observe(value)
+            try expect(abs(scale.zoom(for: value) - first) < 0.00001, "Observation changed the initial scale unexpectedly")
+            let after = try JSONEncoder().encode(value)
+            let beforeObject = try JSONSerialization.jsonObject(with: before) as! NSDictionary
+            let afterObject = try JSONSerialization.jsonObject(with: after) as! NSDictionary
+            try expect(beforeObject == afterObject, "Display scaling modified waveform samples or spectrum measurements")
+        }
+        try test("auto waveform zoom remains bounded and holds through silence and tiny noise") {
+            func signal(_ peak: Float, frame: UInt64) -> LiveVisualizationSnapshot {
+                var value = fixtureVisualization(endFrame: frame)
+                value.waveformLeft = Array(repeating: WaveformColumn(min: -peak, max: peak), count: 256)
+                value.waveformRight = value.waveformLeft
+                return value
+            }
+            var scale = WaveformAutoScale()
+            try expect(scale.zoom(for: .empty) == 4, "Unavailable audio did not use the safe fallback")
+            scale.observe(signal(0, frame: 8192))
+            scale.observe(signal(0.000001, frame: 48000))
+            try expect(scale.zoom(for: signal(0.000001, frame: 48000)) == 4, "Near-zero startup noise amplified itself")
+            scale.observe(signal(0.0001, frame: 96000))
+            let limited = scale.zoom(for: signal(0.0001, frame: 96000))
+            try expect(limited == 256, "Quiet signal exceeded the display amplification bound")
+            scale.observe(signal(0, frame: 144000))
+            scale.observe(signal(0.000001, frame: 192000))
+            try expect(scale.zoom(for: signal(0, frame: 192000)) == limited, "Silence or low noise pumped the scale")
+            scale.observe(signal(2, frame: 240000))
+            try expect(scale.zoom(for: signal(2, frame: 240000)) == 1, "Over-range audio bypassed the minimum scale")
+        }
+        try test("auto waveform zoom protects louder transients and releases gradually with audio time") {
+            func signal(_ peak: Float, frame: UInt64) -> LiveVisualizationSnapshot {
+                var value = fixtureVisualization(endFrame: frame)
+                value.waveformLeft = Array(repeating: WaveformColumn(min: -peak, max: peak), count: 256)
+                value.waveformRight = value.waveformLeft
+                return value
+            }
+            var scale = WaveformAutoScale()
+            scale.observe(signal(0.01, frame: 48000))
+            let loud = signal(0.5, frame: 51200)
+            try expect(abs(scale.zoom(for: loud) - 1.6) < 0.00001, "First louder frame clipped before its observation")
+            scale.observe(loud)
+            var quiet = signal(0.05, frame: 54400)
+            scale.observe(quiet)
+            let early = scale.zoom(for: quiet)
+            try expect(early > 1.6 && early < 3, "A small amplitude dip instantly enlarged the waveform")
+            // Re-observing the same frame must not release by wall-clock ticks.
+            for _ in 0..<100 { scale.observe(quiet) }
+            try expect(abs(scale.zoom(for: quiet) - early) < 0.00001, "A frozen frame changed its own scale")
+            quiet.endFrame = 99200
+            scale.observe(quiet)
+            let afterOneSecond = scale.zoom(for: quiet)
+            try expect(afterOneSecond > 10 && afterOneSecond < 11, "Scale did not release smoothly over one second of audio")
+        }
+        try test("auto waveform zoom resets on a new session cursor or sample rate") {
+            func signal(_ peak: Float, frame: UInt64, rate: Double = 48000) -> LiveVisualizationSnapshot {
+                var value = fixtureVisualization(endFrame: frame)
+                value.sampleRate = rate
+                value.resolutionHz = rate / Double(value.fftSize)
+                value.waveformLeft = Array(repeating: WaveformColumn(min: -peak, max: peak), count: 256)
+                value.waveformRight = value.waveformLeft
+                return value
+            }
+            var scale = WaveformAutoScale()
+            scale.observe(signal(0.5, frame: 480000))
+            let restarted = signal(0.01, frame: 8192)
+            try expect(abs(scale.zoom(for: restarted) - 80) < 0.001, "New-session first frame inherited the previous loud signal scale")
+            scale.observe(restarted)
+            let changedRate = signal(0.02, frame: 96000, rate: 96000)
+            try expect(abs(scale.zoom(for: changedRate) - 40) < 0.001, "Changed sample rate retained old release timing")
+            scale.observe(changedRate)
+            scale.observe(.empty)
+            try expect(scale.zoom(for: .empty) == 4, "Cleared session retained its prior scale")
+        }
         print("\(cases) device-free console model cases passed")
     }
 }

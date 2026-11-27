@@ -138,9 +138,13 @@ a Hann window and power normalization; L/R powers are averaged to preserve
 opposite-phase content. The UI displays per-band RMS dBFS with a −90 dB floor;
 wholly unavailable high-frequency bands are dimmed, and a partially available
 band integrates only up to Nyquist. Native waveform amplitudes are preserved.
-The view offers explicit 1×/4×/16× waveform magnification (default 4×), labels its
-± amplitude range and flags off-scale peaks. This affects drawing only; no
-normalization, EQ processing or sample-accurate display timing is implied.
+The view defaults to Auto magnification bounded to 1×–256×, with fixed 1×/4×/16×
+choices. It labels the ± amplitude range, current visual gain and unscaled peak.
+Louder transients reduce magnification immediately; increases use a one-second
+release driven by observed audio-frame time. Silence/near-zero noise hold the
+scale, and a new stream resets it. The first render computes a useful range
+before the view's change callback. This affects drawing only: there is no PCM
+normalization, EQ processing or sample-accurate display timing claim.
 
 The model limits visualization polling to about 15 Hz and admits only one
 request at a time. Session generations reject stale results after a new Start

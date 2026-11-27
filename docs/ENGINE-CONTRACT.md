@@ -76,7 +76,9 @@ aggregation and waveform reduction run off-callback; display requests are
 limited to about 15 Hz with one outstanding. Twenty logarithmic 20 Hz–20 kHz
 bands report RMS dBFS energy, with unavailable Nyquist ranges indicated. The
 256-column L/R waveform preserves native amplitudes; the view applies explicit
-1×/4×/16× magnification (default 4×), labels its range and flags off-scale peaks.
+bounded Auto magnification by default or fixed 1×/4×/16× zoom, labels its range
+and unscaled peak, and flags off-scale peaks. Auto uses observed frame time for
+gradual gain increases and protects the first frame of a louder transient.
 Zoom affects neither stored PCM nor spectrum levels. Hold affects display
 updates only; Stop retains the view, and a new Start clears it. Neither this
 analysis nor a failed visualization read changes sound or ends playback.

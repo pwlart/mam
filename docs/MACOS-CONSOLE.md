@@ -220,12 +220,19 @@ microphone input, audio routing or sound processing. The twenty bands provide
 an EQ-style view of frequency energy, not editable equalizer gains.
 
 The waveform covers about **80 ms**, reduced to 256 minimum/maximum columns per
-channel so short peaks survive drawing. Choose **1×**, **4×** (default) or **16×**
-waveform zoom to inspect quieter output. The displayed ± amplitude range makes
-that magnification explicit, and a warning indicates peaks outside the visible
-range. Zoom changes only the drawing: stored samples, output gain and spectrum
-levels stay unchanged. There is no automatic normalization. The display is a
-recent moving window, not an oscilloscope with a phase trigger.
+channel so short peaks survive drawing. **Auto** zoom is the default: it makes
+quiet generated output visible using bounded 1×–256× visual magnification.
+The first audible frame establishes the range; louder peaks reduce zoom
+immediately, and quieter signal increases it gradually over about one second.
+Silence and near-zero noise do not drive increasing gain. Hold freezes the
+scale with its frame. Fixed **1×**, **4×** and **16×** remain available.
+
+The displayed ± amplitude range, Auto gain and unscaled peak in dBFS make the
+magnification explicit. A warning indicates peaks outside the visible range.
+Zoom changes only the drawing: stored samples, audio gain and spectrum levels
+stay unchanged. The display is a recent moving window, not an oscilloscope
+with a phase trigger. Quiet sound can look nearly flat at a fixed low zoom;
+Auto addresses that without increasing playback volume.
 
 The spectrum uses twenty logarithmic bands from **20 Hz to 20 kHz**. Bar height
 shows per-band RMS energy on a **−90 to 0 dBFS** scale. A Hann-windowed FFT uses
