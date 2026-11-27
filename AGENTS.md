@@ -1,7 +1,12 @@
 # Working on MAM
 
-Read `README.md`, `CONTRIBUTING.md`, `docs/TESTING.md` and the relevant contract.
+Read `HANDOVER.md`, `README.md`, `CONTRIBUTING.md`, `docs/TESTING.md` and the relevant contract.
 MAM is standalone: do not assume access to its author's private music workspace.
+
+- Keep current pickup, reusable decisions and contracts inside MAM. The parent
+  music project owns production integration and private evidence. Curate portable
+  knowledge; never copy private audit trees wholesale. Current planning lives in
+  `docs/plans/STANDALONE-CONSOLE-MIDI.md`; proposed features are not capabilities.
 
 - Use C++20, CMake targets, RAII, owned state, explicit frame/channel units and
   bounded memory. Keep DSP, CLI parsing, CoreAudio and offline I/O separate.

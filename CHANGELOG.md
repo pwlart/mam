@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Add a standalone current handover and staged repository/UI/MIDI plan; curate
+  portable knowledge while retaining private production evidence separately.
+  The proposed HUD, MIDI Learn and virtual MIDI output are not implemented.
+- Show independent Console/Core version, build type, commit and optional tag;
+  provide a dedicated optimized Release console build with checked native LTO.
+- Add live L/R waveform and twenty-band spectrum analysis outside the audio
+  callback. Make Live/Hold explicit and quiet signals readable through bounded,
+  labelled Auto visual zoom; audio gain and captured samples are unchanged.
+- Repair stale GUI parameter rollback with renderer receipts. Add exact rolling
+  ten-second Float32 WAV/JSON output capture, frozen before the save dialog.
+- Add Acid + eight-voice Poly, twelve live parameters, factory sounds and v2
+  portable presets with v1 migration. Preserve the default Acid sound; Poly
+  introduces new envelope, sustain and voice-stealing behavior.
+- Add the SwiftUI console and shared owned live-session lifecycle; retain one
+  process-owned CoreMIDI client across discovery and sessions. Device failures
+  invalidate stale selections rather than silently choosing another output.
+- Add read-only hardware discovery, bounded MIDI monitoring and explicitly
+  routed live acid playback with release/sustain/pitch and configurable CCs.
+  Correct duplicate-note release and gate the live voice explicitly.
+- Preserve offline session export channel layout/frame counts and correct loop
+  placement/remainder frames. Duration planning remains a separate open issue.
+- Extract TransportGenerator, node construction, session assembly and Graph
+  implementations into owning compiled targets. Add rational clock mathematics
+  as a tested foundation; it is not yet integrated into transport/playback.
+- Bound hosted CI concurrency and retain diagnostics with explicit runner
+  architecture choices. A runner allocation cancellation is not a test pass.
 - Give native chip/clap instruments owned random streams and stable per-node
   seed derivation. Apply CLI/JSON seeds consistently to graphs and session racks;
   validate the full uint32 range. Chip noise and explicitly seeded clap output

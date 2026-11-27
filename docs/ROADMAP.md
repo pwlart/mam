@@ -7,6 +7,16 @@ movement are the next product goal.
 Issues should carry a small reproducer and the acceptance evidence below.
 See [governance](../GOVERNANCE.md) for how changes are reviewed.
 
+The maintainer subsequently confirmed the current console works and requested
+repository independence, a more focused UI and an Xboard-inspired MIDI surface.
+The [standalone console/MIDI plan](plans/STANDALONE-CONSOLE-MIDI.md) stages that
+work: documentation ownership, UI extraction/layout, read-only controller HUD,
+maps/Learn, then internal virtual playing and explicit MIDI routes. This is
+planned work; the current console requires a selected CoreMIDI source (physical
+or supplied by another app) and has no MIDI output or on-screen note source.
+Documentation and UI work precede the next audible feature change;
+they do not replace the musical milestones or bring RPC forward.
+
 ## Musical milestones
 
 | Order | Work | Done when |
@@ -28,6 +38,12 @@ maintainer confirmed basic operation of `7a9571e`, then requested a live wavefor
 and twenty-band spectrum. These read-only displays support the current musical
 work; they do not add an audio equalizer or establish complete Poly/recovery
 coverage. Movement and effects remain the next audible feature milestone.
+
+On 27 November the maintainer also confirmed that the current console following
+the Auto-waveform and build-label repairs works (`be82b2720d9a` runtime baseline).
+This closes the outstanding broad workflow/display confirmation. Detailed Poly,
+controller and recovery checks below remain separate; the response did not
+enumerate those cases. See [current pickup](../HANDOVER.md).
 
 ## Supporting engineering work
 
@@ -162,14 +178,20 @@ with richer sound controls, presets, recent-output capture and live visual
 analysis. The live parameter subset has shared native metadata; this does not
 close the wider graph-schema or realtime coverage items.
 
-1. Use the waveform, spectrum and recent-output WAV/JSON capture to check
-   controls while playing. Keep the new visualization's manual check separate
-   from the confirmed basic operation of `7a9571e`. Continue chord, repeated-note,
-   release, sustain, ninth-note and repeated-session coverage; visible activity
-   or a generated regression pass does not substitute for a listening verdict.
+1. Establish MAM-owned current documentation and portable launchers, then
+   extract/reorganize the console without changing sound. Keep transport,
+   faults, signal and independent build identities visible. Add accurate
+   read-only controller telemetry/HUD before interactive virtual notes. The
+   detailed plan defines independent implementation and acceptance steps.
+   Alongside this work, continue chord, repeated-note, release, sustain,
+   ninth-note and repeated-session coverage; the broad current confirmation
+   does not substitute for evidence of those individual cases.
 2. Add movement and space in a focused pass: supported LFO destinations and
    live effects with smooth controls. Review the existing DSP quality and
-   callback behavior before exposing graph effects in the console.
+   callback behavior before exposing graph effects in the console. Share native
+   parameter metadata with versioned maps/Learn. Internal virtual notes and
+   external MIDI routes have separate ownership/loopback acceptance gates;
+   neither requires gRPC or blocks an independently reviewable LFO addition.
 3. Extend the instrument palette with playable chip voices and percussion;
    validate note-off behavior instead of connecting trigger-only nodes directly.
 4. Integrate rational timing before groove sequencing and pattern transitions.

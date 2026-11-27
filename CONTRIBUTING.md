@@ -26,6 +26,27 @@ parameter-unit documentation, recipe verification or a small guide improvement.
 The [roadmap](docs/ROADMAP.md) gives larger tasks with acceptance criteria.
 Discuss substantial API and sound changes before implementation.
 
+## Working decisions and evidence
+
+Start with [the current pickup](HANDOVER.md). MAM's roadmap, contracts and
+reusable engineering decisions belong in this repository. Contributors do not
+need a private parent checkout. Preserve historical evidence; distill portable
+lessons instead of importing personal paths, recordings or raw device reports.
+
+Routine reversible work proceeds within the agreed scope. Keep three judgments
+separate: software verification, human listening/workflow acceptance and release
+authorization. Record the actual source/configuration and limits of each check.
+A generated test, visible meter or completed capture is not a listening verdict.
+For an audible change, prepare a bounded comparison before expanding its scope;
+preserve established behavior in mechanical refactors. Do not ask again for a
+decision already given, or extend a narrow acceptance to unrelated behavior.
+
+Keep the roadmap as the priority authority, HANDOVER as a short current pickup,
+CHANGELOG as public change history, and topic contracts as canonical references.
+The [standalone console/MIDI plan](docs/plans/STANDALONE-CONSOLE-MIDI.md) describes
+the next documentation and UI work. New implementation and external publication
+remain distinct actions; a planning document does not describe shipped features.
+
 By submitting your own contribution, you agree to its inclusion under MAM's
 MIT license. Keep third-party notices and identify reused code. No copyright
 assignment is requested; contributors retain their credit.

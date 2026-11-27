@@ -2,6 +2,8 @@
 
 Start with [getting started](GETTING-STARTED.md), then render the
 [DigitalMania studies](../examples/digitalmania/README.md).
+For development continuity, read [the current pickup](../HANDOVER.md) and the
+[standalone console/MIDI plan](plans/STANDALONE-CONSOLE-MIDI.md).
 
 | Topic | Reference |
 | --- | --- |
