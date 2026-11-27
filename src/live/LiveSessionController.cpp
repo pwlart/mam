@@ -24,12 +24,30 @@ void validateOptions(const LiveMidiOptions& options) {
         !std::isfinite(options.seconds) ||
         (options.seconds != 0 && (options.seconds < 1 || options.seconds > 300)) ||
         options.channel < 1 || options.channel > 16 ||
-        !validLiveParameter(LiveParameter::GainDb, options.gainDb) || !options.controls.valid())
+        !validLiveParameter(LiveParameter::GainDb, options.gainDb) || !options.controls.valid() ||
+        !validLiveInstrument(options.instrument))
         throw std::invalid_argument("Live session requires explicit nonzero devices, seconds=0 or 1..300, channel 1..16, gain -60..-6 dB and valid distinct CC routes");
+    if (options.initialParameters && options.initialSoundParameters)
+        throw std::invalid_argument("Choose one initial live parameter format");
     if (options.initialParameters) {
         for (size_t i = 0; i < options.initialParameters->size(); ++i)
             if (!validLiveParameter(static_cast<LiveParameter>(i), (*options.initialParameters)[i]))
                 throw std::invalid_argument("Initial live parameters are outside their declared ranges");
+    }
+    if (options.initialSoundParameters) {
+        const auto defaults = defaultLiveParameterValues();
+        for (size_t i = 0; i < options.initialSoundParameters->size(); ++i) {
+            const auto parameter = static_cast<LiveParameter>(i);
+            const float value = (*options.initialSoundParameters)[i];
+            if (parameterSupported(options.instrument, parameter)) {
+                if (!validLiveParameter(options.instrument, parameter, value))
+                    throw std::invalid_argument("Initial sound parameters are invalid for the selected instrument");
+            } else if (value != defaults[i]) {
+                throw std::invalid_argument("Inactive instrument parameters must retain their defaults");
+            }
+        }
+        if ((*options.initialSoundParameters)[static_cast<size_t>(LiveParameter::GainDb)] != options.gainDb)
+            throw std::invalid_argument("Initial sound output gain must match session gain");
     }
 }
 
@@ -49,6 +67,7 @@ struct LiveSessionController::Impl {
     std::thread worker;
     LiveSessionSnapshot status;
     bool stop = false, panic = false;
+    LiveInstrument instrument = LiveInstrument::Acid;
     std::array<std::optional<float>, liveParameterCount> pending{};
 
     Impl(LiveSessionBackendFactory create, LiveSessionPreparedHook hook)
@@ -101,6 +120,14 @@ struct LiveSessionController::Impl {
                     for (size_t i = 0; i < options.initialParameters->size(); ++i)
                         if (!backend->setParameter(static_cast<LiveParameter>(i), (*options.initialParameters)[i]))
                             throw std::runtime_error("Backend rejected an initial live parameter");
+                }
+                if (!stopping() && options.initialSoundParameters) {
+                    for (size_t i = 0; i < options.initialSoundParameters->size(); ++i) {
+                        const auto parameter = static_cast<LiveParameter>(i);
+                        if (parameterSupported(options.instrument, parameter) &&
+                            !backend->setParameter(parameter, (*options.initialSoundParameters)[i]))
+                            throw std::runtime_error("Backend rejected an initial sound parameter");
+                    }
                 }
                 if (!stopping()) forwardControls(*backend);
                 if (!stopping()) {
@@ -228,6 +255,8 @@ bool LiveSessionController::start(const LiveMidiOptions& options) {
         impl_->stop = false;
         impl_->panic = false;
         impl_->pending.fill(std::nullopt);
+        impl_->instrument = options.instrument;
+        impl_->status.stats.instrument = options.instrument;
         impl_->worker = std::thread([self = impl_.get(), options] { self->run(options); });
         return true;
     } catch (const std::exception& error) {
@@ -257,6 +286,7 @@ void LiveSessionController::requestPanic() {
 bool LiveSessionController::setParameter(LiveParameter parameter, float value) {
     if (!validLiveParameter(parameter, value)) return false;
     std::lock_guard lock(impl_->mutex);
+    if (!validLiveParameter(impl_->instrument, parameter, value)) return false;
     if (impl_->status.state != LiveSessionState::Preparing && impl_->status.state != LiveSessionState::Running)
         return false;
     impl_->pending[static_cast<size_t>(parameter)] = value;

@@ -44,11 +44,13 @@ final class NativeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     }
     func start(_ request: SessionRequest, completion: @escaping @Sendable (Bool) -> Void) {
         queue.async {
-            guard !self.closed, let handle = self.handle else { completion(false); return }
+            guard !self.closed, let handle = self.handle, request.parameters.count == 12 else { completion(false); return }
             let accepted = request.outputUID.withCString { uid in
-                mam_console_start(handle, request.outputID, request.sourceID, request.channel,
-                    request.gainDB, request.cutoffCC, request.resonanceCC, request.envelopeCC, uid,
-                    request.cutoffHz, request.resonance, request.envelopeMod) != 0
+                request.parameters.withUnsafeBufferPointer { parameters in
+                    mam_console_start_instrument(handle, request.outputID, request.sourceID, request.channel,
+                        request.cutoffCC, request.resonanceCC, request.envelopeCC, uid,
+                        Int32(request.instrument.rawValue), parameters.baseAddress, UInt32(parameters.count)) != 0
+                }
             }
             completion(accepted)
         }

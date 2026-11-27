@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LiveMidiControlMap.hpp"
+#include "LiveParameters.hpp"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -23,6 +24,10 @@ struct LiveMidiOptions {
     // Optional preset: cutoff Hz, resonance, envelope modulation. Applied
     // after preparation and before activation, never inferred from UI defaults.
     std::optional<std::array<float, 3>> initialParameters;
+    // Instrument selection is fixed for a session. Full console presets are
+    // validated before device access; unused controls must keep their defaults.
+    LiveInstrument instrument = LiveInstrument::Acid;
+    std::optional<std::array<float, liveParameterCount>> initialSoundParameters;
 };
 
 } // namespace mam::live

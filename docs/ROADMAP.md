@@ -1,14 +1,40 @@
 # Community roadmap
 
-0.1.0 is a community preview. These are proposed priorities, not promised dates.
+0.1.0 is a community preview. These priorities describe the selected direction,
+not promised dates. On 27 November 2026 the maintainer brought playable musical
+features ahead of a separate engine process: more voices, sound choices and
+movement are the next product goal.
 Issues should carry a small reproducer and the acceptance evidence below.
 See [governance](../GOVERNANCE.md) for how changes are reviewed.
+
+## Musical milestones
+
+| Order | Work | Done when |
+| --- | --- | --- |
+| 1 — current | Acid + Poly | Preserve the default live acid sound; offer an eight-voice keyboard synth, waveform/envelope/timbre controls and portable presets; prove note release, sustain and voice stealing before a separate listening review |
+| 2 | Movement and effects | Two assignable LFOs, delay/reverb, wet/dry, MIDI learn and performance macros work through bounded live commands with smooth changes |
+| 3 | Chip and percussion instruments | Playable chip voices and a drum rack have explicit keyboard gates, per-part level/pan/mute/solo and supported live configurations |
+| 4 | Grooves and patterns | Step sequencing, arpeggiation, swing, accents, per-step parameters and pattern switching share integrated frame timing and explicit boundary rules |
+| 5 | Performance and production | Layers/splits, full session saving, performance recording, offline WAV jobs and comparison/progress have reproducible state and duration rules |
+| 6 | Extensibility | A supervised gRPC candidate establishes typed Swift/C++ control; isolated plugin hosting follows with crash/hang fixtures |
+
+The first Acid + Poly implementation passes its software checks. It adds one new
+live instrument, not a general live rack host. Existing graph chip, percussion,
+effects and modulation code is useful groundwork; its presence does not make
+those features playable or editable in the console. Poly hardware listening
+acceptance remains pending.
+
+## Supporting engineering work
+
+Reliability remains P0 alongside musical development. Complete the relevant
+prerequisite within each milestone rather than making all infrastructure a
+gate before the next audible improvement.
 
 | Priority | Work | Done when |
 | --- | --- | --- |
 | P0 | Extend realtime coverage and live-device verification | Exercise every supported node/configuration, C allocators, waits and deadline behavior; validate CoreAudio negotiation and fault recovery on hardware |
 | P1 | Native macOS console and reusable live-session lifecycle | SwiftUI uses an owned session controller shared with the CLI; repeated start/stop, startup cancellation, panic, device loss and quit have explicit outcomes |
-| P1 | Supervised engine process and typed control transport | A gRPC candidate proves Swift/C++ calls, bounded telemetry, version negotiation, stale-session rejection and disconnect shutdown; core builds remain offline |
+| P2 | Supervised engine process and typed control transport | A gRPC candidate proves Swift/C++ calls, bounded telemetry, version negotiation, stale-session rejection and disconnect shutdown; core builds remain offline |
 | P1 | Rational beat-to-frame timing | Long-duration tempo/swing cases have explicit frame-error bounds; fractional rates no longer accumulate truncation |
 | P1 | Unify offline session duration planning | Loop counts, rack overrides, command lengths and tails share a declared frame policy; short/generated sessions prove exact planned end frames |
 | P1 | Stable structured failure diagnostics | Categorize invalid input, task failure and cancellation consistently; report locations and declare safe retry boundaries |
@@ -26,6 +52,13 @@ not yet used by transport or playback; the P1 timing item remains open.
 [C++ implementation extraction](CPP-BOUNDARIES.md) proceeds separately from
 sound/timing changes, with explicit target dependencies and local validation.
 
+- Added Acid + Poly with twelve native parameter definitions, a fixed
+  eight-voice synth, richer Acid controls, five factory sounds and versioned
+  presets with v1 migration. All 317 native cases pass in default/debug/ASan/
+  UBSan/TSan; all 34 Swift cases pass. Eighteen generated Acid comparisons
+  preserve 4,062,960 stereo frames exactly against the preceding version.
+  Instrument selection and a Poly factory preset were checked in an idle UI
+  copy; new-instrument hardware playback/listening acceptance remains open.
 - Added the first [SwiftUI console](MACOS-CONSOLE.md) and a reusable live-session
   controller shared with the CLI. Explicit lifecycle, independent parameter
   commands, bounded Panic, sample-peak meters, stable device identity and
@@ -108,33 +141,41 @@ from corrected frame placement/export layout and the unintegrated rational-clock
 
 ## Next implementation sequence
 
-The selected product direction is a native SwiftUI control console over the
-C++20 engine. [Console architecture](CONSOLE-ARCHITECTURE.md) records the
-transport decision and acceptance gates. Bring lifecycle management and the
-live parameter metadata subset forward; this does not close the wider schema
-or realtime coverage items.
+The selected product direction is a native SwiftUI musical console over the
+C++20 engine. The first device/lifecycle console is implemented. Its next slice
+is **Acid + Poly**: keep the legacy monophonic acid mode, add an eight-voice
+keyboard instrument with proper note gates, and expose richer sound controls
+and presets. The live parameter subset has shared native metadata; this does
+not close the wider graph-schema or realtime coverage items.
 
-1. Build the owned live-session service, device-free failure tests and first
-   console: explicit device selection, Start/Stop/Panic, acid controls, meters,
-   MIDI activity and portable sound presets. Keep CLI sound compatibility.
-2. Verify the console on hardware, including repeated sessions, key release,
-   controls and stopping during startup. A build or fake backend is not this check.
-3. Add a supervised engine process through the replaceable backend interface.
-   Prefer a gRPC Swift/C++ proof before selecting runtime dependencies; compare
-   Cap'n Proto if its C++ capability model outweighs the Swift binding cost.
-   Keep commands/telemetry off the callback, with local-only access by default.
-4. Add offline render jobs and comparison/progress in the console. Complete
-   duration planning and rational timing before an arrangement/automation UI.
+1. Audition Acid + Poly on hardware: chords, repeated notes, release tails,
+   sustain, a ninth note, controls and repeated sessions. Generated regressions,
+   preset migration, saved default-acid comparisons and idle UI checks pass;
+   the musical result still needs the player's listening verdict.
+2. Add movement and space in a focused pass: supported LFO destinations and
+   live effects with smooth controls. Review the existing DSP quality and
+   callback behavior before exposing graph effects in the console.
+3. Extend the instrument palette with playable chip voices and percussion;
+   validate note-off behavior instead of connecting trigger-only nodes directly.
+4. Integrate rational timing before groove sequencing and pattern transitions.
+   Complete unified duration planning before session rendering/arrangement.
+5. Add layers, session state and recording/export with clear capture and file
+   ownership. A sound preset is not a saved performance or full project.
+6. Add the supervised engine through the replaceable backend interface. Prefer
+   a gRPC Swift/C++ proof before selecting runtime dependencies; compare
+   Cap'n Proto if its capability model warrants the Swift binding work.
 
-The first console uses an in-process native adapter. It is not an RPC host,
-plugin host, timeline editor or crash-isolated engine. RPC implementation,
-dependency provisioning and supervision remain separately testable milestones.
+[Console architecture](CONSOLE-ARCHITECTURE.md) records the transport direction
+and acceptance gates. The app still uses an in-process native adapter. RPC,
+dependency provisioning, supervision and plugin isolation remain separately
+testable milestones; they do not block the first musical upgrade.
 
 Hardware verification starts with discovery/input monitoring, then the explicitly
 routed live acid command. Basic key-to-sound operation, release and reported
 format/callback telemetry have been observed in one UR22C session. Next check
-the explicit CC routes on the controller, then design timestamp-to-frame input,
-wider voice support and recovery separately; a successful capture does not
+Poly chords/release/sustain, the explicit CC routes, repeated sessions and
+stopping during startup. Timestamp-to-frame input and recovery need separate
+work; a successful capture does not
 establish end-to-end latency or every controller function.
 Legacy graph/session output selection remains separate. This hardware work can
 proceed ahead of the offline planning sequence below.

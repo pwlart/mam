@@ -3,6 +3,7 @@
 #include "hardware/AudioDevices.hpp"
 #include "hardware/MidiDevices.hpp"
 #include "live/LiveSessionController.hpp"
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -71,11 +72,30 @@ char* mam_console_inventory_json(void) {
 char* mam_console_parameters_json(void) {
     try {
         Json parameters = Json::array();
-        for (const auto& parameter : liveParameters)
+        constexpr std::array instruments{LiveInstrument::Acid, LiveInstrument::Poly};
+        constexpr std::array waveformNames{"Saw", "Square", "Triangle", "Sine"};
+        for (const auto& parameter : liveParameters) {
+            Json supported = Json::array();
+            for (const auto instrument : instruments)
+                if (parameterSupported(instrument, parameter.id)) supported.push_back(static_cast<int>(instrument));
+            Json choices = Json::array();
+            if (parameter.id == LiveParameter::Waveform) {
+                for (size_t value = 0; value < waveformNames.size(); ++value) {
+                    Json allowed = Json::array();
+                    for (const auto instrument : instruments)
+                        if (validLiveParameter(instrument, parameter.id, static_cast<float>(value)))
+                            allowed.push_back(static_cast<int>(instrument));
+                    choices.push_back({{"value", value}, {"name", waveformNames[value]}, {"instruments", std::move(allowed)}});
+                }
+            }
             parameters.push_back({{"id", static_cast<int>(parameter.id)}, {"name", parameter.name},
                 {"unit", parameter.unit}, {"minimum", parameter.minimum}, {"maximum", parameter.maximum},
-                {"default_value", parameter.defaultValue}, {"logarithmic", parameter.logarithmic}});
-        return copyJson({{"schema_version", 1}, {"parameters", std::move(parameters)}});
+                {"default_value", parameter.defaultValue}, {"logarithmic", parameter.logarithmic},
+                {"instruments", std::move(supported)}, {"choices", std::move(choices)}});
+        }
+        return copyJson({{"schema_version", 2}, {"parameters", std::move(parameters)},
+            {"instruments", {{{"id", 0}, {"name", "Acid"}, {"voices", 1}},
+                             {{"id", 1}, {"name", "Poly"}, {"voices", 8}}}}});
     } catch (...) { return nullptr; }
 }
 
@@ -91,6 +111,8 @@ char* mam_console_snapshot_json(MamConsole* console) {
             {"sample_rate_hz", snapshot.sampleRate}, {"buffer_frames", snapshot.bufferFrames},
             {"elapsed_seconds", snapshot.elapsedSeconds},
             {"renderer", {{"active_note", stats.activeNote}, {"held_keys", stats.heldKeys},
+                {"instrument", static_cast<int>(stats.instrument)}, {"active_voices", stats.activeVoices},
+                {"stolen_voices", stats.stolenVoices}, {"parameter_values", stats.parameterValues},
                 {"sustained_keys", stats.sustainedKeys}, {"sustain", stats.sustain},
                 {"amplitude_active", stats.amplitudeActive}, {"messages", stats.messages},
                 {"notes_started", stats.notesStarted}, {"meter_left", stats.meterLeft},
@@ -105,18 +127,61 @@ int mam_console_start(MamConsole* console, uint32_t output_id, int32_t source_id
                       uint8_t channel, float gain_db, uint8_t cutoff_cc,
                       uint8_t resonance_cc, uint8_t env_mod_cc, const char* output_uid,
                       float cutoff_hz, float resonance, float envelope_mod) {
-    if (!console || !output_uid || *output_uid == '\0') return 0;
+    std::array<float, liveParameterCount> values{};
+    for (const auto& parameter : liveParameters) values[static_cast<size_t>(parameter.id)] = parameter.defaultValue;
+    values[static_cast<size_t>(LiveParameter::CutoffHz)] = cutoff_hz;
+    values[static_cast<size_t>(LiveParameter::Resonance)] = resonance;
+    values[static_cast<size_t>(LiveParameter::EnvelopeMod)] = envelope_mod;
+    values[static_cast<size_t>(LiveParameter::GainDb)] = gain_db;
+    return mam_console_start_instrument(console, output_id, source_id, channel, cutoff_cc,
+        resonance_cc, env_mod_cc, output_uid, static_cast<int>(LiveInstrument::Acid),
+        values.data(), static_cast<uint32_t>(values.size()));
+}
+
+int mam_console_start_instrument(MamConsole* console, uint32_t output_id, int32_t source_id,
+                                uint8_t channel, uint8_t cutoff_cc, uint8_t resonance_cc,
+                                uint8_t env_mod_cc, const char* output_uid, int instrument,
+                                const float* parameters, uint32_t parameter_count) {
+    if (!console) return 0;
     try {
         console->bridgeError.clear();
+        if (!output_uid || *output_uid == '\0' || output_id == 0 || source_id == 0) {
+            console->bridgeError = "Select an available audio output and MIDI input.";
+            return 0;
+        }
+        const LiveMidiControlMap controls{cutoff_cc, resonance_cc, env_mod_cc};
+        if (channel < 1 || channel > 16 || !controls.valid()) {
+            console->bridgeError = "MIDI channel or controller mapping is invalid.";
+            return 0;
+        }
+        if ((instrument != static_cast<int>(LiveInstrument::Acid) && instrument != static_cast<int>(LiveInstrument::Poly)) ||
+            !parameters || parameter_count != liveParameterCount) {
+            console->bridgeError = "Instrument or sound parameter layout is invalid.";
+            return 0;
+        }
+        const auto selected = static_cast<LiveInstrument>(instrument);
+        std::array<float, liveParameterCount> values{};
+        for (const auto& parameter : liveParameters) {
+            const auto index = static_cast<size_t>(parameter.id);
+            const float value = parameters[index];
+            const bool supported = parameterSupported(selected, parameter.id);
+            if ((supported && !validLiveParameter(selected, parameter.id, value)) ||
+                (!supported && value != parameter.defaultValue)) {
+                console->bridgeError = std::string("Invalid sound parameter: ") + parameter.name;
+                return 0;
+            }
+            values[index] = value;
+        }
         LiveMidiOptions options;
         options.outputDeviceId = output_id;
         options.outputDeviceUid = output_uid;
         options.sourceUniqueId = source_id;
         options.channel = channel;
-        options.gainDb = gain_db;
+        options.gainDb = values[static_cast<size_t>(LiveParameter::GainDb)];
         options.seconds = 0;
-        options.controls = {cutoff_cc, resonance_cc, env_mod_cc};
-        options.initialParameters = std::array<float, 3>{cutoff_hz, resonance, envelope_mod};
+        options.controls = controls;
+        options.instrument = selected;
+        options.initialSoundParameters = values;
         return console->session.start(options) ? 1 : 0;
     } catch (...) { rememberException(console); return 0; }
 }

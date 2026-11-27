@@ -22,11 +22,25 @@ private func fixtureInventory(midiStatus: String = "ok", sourceID: Int32 = -815)
 }
 
 private func fixtureParameters() -> ParameterCatalog {
-    ParameterCatalog(parameters: [
-        ParameterDescriptor(id: 0, name: "Cutoff", unit: "Hz", minimum: 80, maximum: 12000, defaultValue: 800, logarithmic: true),
-        ParameterDescriptor(id: 1, name: "Resonance", unit: "", minimum: 0, maximum: 0.95, defaultValue: 0.3),
+    let both: [ConsoleInstrument] = [.acid, .poly]
+    return ParameterCatalog(schemaVersion: 2, instruments: [
+        InstrumentDescriptor(id: .acid, name: "Acid", voices: 1),
+        InstrumentDescriptor(id: .poly, name: "Poly", voices: 8)
+    ], parameters: [
+        ParameterDescriptor(id: 0, name: "Cutoff", unit: "Hz", minimum: 80, maximum: 8000, defaultValue: 800, logarithmic: true),
+        ParameterDescriptor(id: 1, name: "Resonance", unit: "", minimum: 0, maximum: 0.6, defaultValue: 0.3),
         ParameterDescriptor(id: 2, name: "Envelope", unit: "", minimum: 0, maximum: 1, defaultValue: 0.5),
-        ParameterDescriptor(id: 3, name: "Gain", unit: "dB", minimum: -60, maximum: -6, defaultValue: -18)
+        ParameterDescriptor(id: 3, name: "Output", unit: "dB", minimum: -60, maximum: -6, defaultValue: -18),
+        ParameterDescriptor(id: 4, name: "Waveform", unit: "", minimum: 0, maximum: 3, defaultValue: 0, choices: [
+            ParameterChoice(value: 0, name: "Saw", instruments: both), ParameterChoice(value: 1, name: "Square", instruments: both),
+            ParameterChoice(value: 2, name: "Triangle", instruments: [.poly]), ParameterChoice(value: 3, name: "Sine", instruments: [.poly])]),
+        ParameterDescriptor(id: 5, name: "Attack", unit: "ms", minimum: 1, maximum: 3000, defaultValue: 10, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 6, name: "Decay", unit: "ms", minimum: 5, maximum: 5000, defaultValue: 250, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 7, name: "Sustain", unit: "", minimum: 0, maximum: 1, defaultValue: 0.7, instruments: [.poly]),
+        ParameterDescriptor(id: 8, name: "Release", unit: "ms", minimum: 5, maximum: 8000, defaultValue: 500, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 9, name: "Glide", unit: "ms", minimum: 0, maximum: 500, defaultValue: 5),
+        ParameterDescriptor(id: 10, name: "Drive", unit: "", minimum: 0, maximum: 1, defaultValue: 0.08),
+        ParameterDescriptor(id: 11, name: "Tune", unit: "st", minimum: -24, maximum: 24, defaultValue: 0)
     ])
 }
 
@@ -47,6 +61,7 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     private var eventLog: [String] = []
     private var snapshotsRequested = 0
     private var stopsRequested = 0
+    private var parameterRequests: [(Int, Float)] = []
 
     init() throws { devices = try fixtureInventory(); definitions = fixtureParameters() }
     private func locked<T>(_ operation: () -> T) -> T {
@@ -55,6 +70,7 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         return operation()
     }
     var startRequests: [SessionRequest] { locked { requests } }
+    var controlRequests: [(Int, Float)] { locked { parameterRequests } }
     var pendingSnapshots: Int { locked { snapshots.count } }
     var snapshotCount: Int { locked { snapshotsRequested } }
     var stopCount: Int { locked { stopsRequested } }
@@ -82,6 +98,7 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
     func stop() { locked { stopsRequested += 1; eventLog.append("stop") } }
     func panic() { locked { eventLog.append("panic") } }
     func setParameter(_ id: Int, value: Float, completion: @escaping @Sendable (Bool) -> Void) {
+        locked { parameterRequests.append((id, value)) }
         completion(true)
     }
     func shutdown(_ completion: @escaping @Sendable () -> Void) {
@@ -93,7 +110,7 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         guard let reply else { throw StateTestFailure(message: "No pending Start to acknowledge") }
         reply(accepted)
     }
-    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true, error: String = "") throws {
+    func deliverSnapshot(_ state: SessionState, restartAllowed: Bool = true, error: String = "", instrument: ConsoleInstrument = .acid, values: [Float] = []) throws {
         let reply = locked { snapshots.isEmpty ? nil : snapshots.removeFirst() }
         guard let reply else { throw StateTestFailure(message: "No pending snapshot to deliver") }
         var snapshot = EngineSnapshot()
@@ -101,6 +118,8 @@ private final class FakeConsoleBackend: ConsoleBackend, @unchecked Sendable {
         snapshot.restartAllowed = restartAllowed
         snapshot.audioStarted = state == .running
         snapshot.error = error
+        snapshot.renderer.instrument = instrument
+        snapshot.renderer.parameterValues = values
         reply(.success(snapshot))
     }
     func deliverInventory(_ result: Result<ConsoleInventory, ConsoleFailure>) throws {
@@ -188,15 +207,111 @@ struct ConsoleStateTests {
         try await test("loaded preset reaches initial Start request before any live controls") {
             let (model, backend) = try await readyModel()
             let preset = ConsolePreset(schemaVersion: 1, channel: 9, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21,
-                parameters: [.init(id: 0, value: 2468), .init(id: 1, value: 0.61), .init(id: 2, value: 0.81), .init(id: 3, value: -27)])
+                parameters: [.init(id: 0, value: 2468), .init(id: 1, value: 0.51), .init(id: 2, value: 0.81), .init(id: 3, value: -27)])
             model.applyPreset(preset)
             model.start()
             guard let request = backend.startRequests.first else { throw StateTestFailure(message: "Preset Start was not dispatched") }
             try require(request.outputID == 214 && request.outputUID == "test-stable-interface" && request.sourceID == -815, "Start lost explicit stable device identities")
             try require(request.channel == 9 && request.cutoffCC == 70 && request.resonanceCC == 71 && request.envelopeCC == 21, "Preset MIDI settings not present at Start")
-            try require(request.cutoffHz == 2468 && request.resonance == 0.61 && request.envelopeMod == 0.81 && request.gainDB == -27, "Preset sound values were deferred until after activation")
+            try require(request.cutoffHz == 2468 && request.resonance == 0.51 && request.envelopeMod == 0.81 && request.gainDB == -27, "Preset sound values were deferred until after activation")
         }
 
+        try await test("instrument selection is stopped-only and Poly reaches Start with all parameters") {
+            let (model, backend) = try await readyModel()
+            try require(model.instrument == .acid && model.visibleParameters.count == 8, "Initial acid controls changed")
+            model.selectInstrument(.poly)
+            try require(model.instrument == .poly && model.visibleParameters.count == 12 && model.canStart, "Poly instrument not selectable")
+            model.applyFactorySound(.polyPad)
+            model.start()
+            guard let request = backend.startRequests.first else { throw StateTestFailure(message: "Poly Start missing") }
+            try require(request.instrument == .poly && request.parameters.count == 12, "Instrument or full parameter vector missing")
+            try require(request.parameters[5] == 350 && request.parameters[8] == 1600 && request.parameters[3] == -22, "Poly Pad values not present before activation")
+            model.selectInstrument(.acid)
+            model.applyFactorySound(.acidClassic)
+            try require(model.instrument == .poly && model.values[5] == 350, "Active startup allowed sound replacement")
+            try backend.acknowledgeStart(true)
+            try await until("poly snapshot requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running, instrument: .poly)
+            try await until("poly running state") { model.snapshot.state == .running }
+            model.selectInstrument(.acid)
+            try require(model.instrument == .poly, "Running session allowed instrument replacement")
+        }
+        try await test("factory sound keeps the player's channel and controller map") {
+            let (model, backend) = try await readyModel()
+            model.channel = 7; model.cutoffCC = 20; model.resonanceCC = 21; model.envelopeCC = 22
+            model.applyFactorySound(.polyKeys)
+            try require(model.channel == 7 && model.cutoffCC == 20 && model.resonanceCC == 21 && model.envelopeCC == 22, "Sound selection reset controller setup")
+            try require(model.instrument == .poly && model.values[4] == 2, "Sound did not select Poly waveform")
+            try require(backend.startRequests.isEmpty, "Sound selection started playback")
+        }
+        try await test("invalid preset changes no sound or routing state") {
+            let (model, _) = try await readyModel()
+            model.applyFactorySound(.polyPluck)
+            let before = model.values
+            let invalid = ConsolePreset(schemaVersion: 2, instrument: .acid, channel: 4, cutoffCC: 64,
+                resonanceCC: 71, envelopeCC: 1, parameters: model.makePreset().parameters)
+            model.applyPreset(invalid)
+            try require(model.instrument == .poly && model.values == before && model.channel == 1, "Rejected preset partially mutated the console")
+        }
+        try await test("instrument switch rejects a stale snapshot from the previous selection") {
+            let (model, backend) = try await readyModel()
+            model.poll()
+            model.selectInstrument(.poly)
+            try backend.deliverSnapshot(.running)
+            try await until("fresh poll after stale selection reply") {
+                model.poll()
+                return backend.pendingSnapshots == 1
+            }
+            try require(model.instrument == .poly && model.snapshot.state == .idle && model.canStart, "Stale Acid reply changed the Poly console")
+            try backend.deliverSnapshot(.idle)
+        }
+        try await test("stale same-instrument telemetry cannot replace a new session sound") {
+            let (model, backend) = try await readyModel()
+            model.start()
+            try backend.acknowledgeStart(true)
+            try await until("first session status requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running)
+            try await until("first session running") { model.snapshot.state == .running }
+            model.stop(); model.poll()
+            try backend.deliverSnapshot(.stopped)
+            try await until("first session stopped") { model.canStart }
+            model.poll() // This reply belongs to the old session generation.
+            let oldValues = model.parameters.map { $0.defaultValue }
+            let cutoff = model.parameters.first { $0.id == 0 }!
+            model.setParameter(cutoff, value: 6400)
+            model.start()
+            try backend.acknowledgeStart(true)
+            try backend.deliverSnapshot(.running, values: oldValues)
+            try await until("new generation can poll after stale reply") {
+                model.poll()
+                return backend.pendingSnapshots == 1
+            }
+            try require(model.pendingStart && model.values[0] == 6400, "Old same-instrument reply overwrote the new sound or confirmed playback")
+            var newValues = oldValues; newValues[0] = 6400
+            try backend.deliverSnapshot(.running, values: newValues)
+            try await until("new session running accepted") { model.snapshot.state == .running && !model.pendingStart }
+            try require(model.values[0] == 6400 && backend.startRequests.count == 2, "Fresh session lost its starting parameters")
+        }
+        try await test("live controls reject inactive and fractional values and deliver Poly controls") {
+            let (model, backend) = try await readyModel()
+            let waveform = model.parameters.first { $0.id == 4 }!
+            let attack = model.parameters.first { $0.id == 5 }!
+            model.setParameter(waveform, value: 2)
+            model.setParameter(attack, value: 99)
+            try require(model.values[4] == 0 && model.values[5] == 10, "Acid admitted unsupported controls")
+            model.selectInstrument(.poly)
+            model.start()
+            try backend.acknowledgeStart(true)
+            try await until("live Poly snapshot requested") { backend.pendingSnapshots == 1 }
+            try backend.deliverSnapshot(.running, instrument: .poly)
+            try await until("live Poly running") { model.snapshot.state == .running }
+            model.setParameter(waveform, value: 0.5)
+            try require(model.values[4] == 0, "Fractional waveform admitted")
+            model.setParameter(waveform, value: 3)
+            model.poll()
+            try require(backend.controlRequests.count == 1 && backend.controlRequests[0].0 == 4 && backend.controlRequests[0].1 == 3, "Poly waveform command missing")
+            try backend.deliverSnapshot(.running, instrument: .poly)
+        }
         try await test("Stop during pending Start is delivered once without allowing a second Start") {
             let (model, backend) = try await readyModel()
             model.start()

@@ -2,12 +2,28 @@
 # Offline local app build. No device activation or dependency installation.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--open" ) ]]; then
-  echo "Usage: bash tools/build_console.sh [--open]" >&2
-  exit 2
-fi
 native="$root/build/console-native"
 output="$root/build/console"
+open_app=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --open) open_app=true; shift ;;
+    --output-dir)
+      if [[ $# -lt 2 || -z "$2" || "$2" == --* ]]; then
+        echo "--output-dir requires a directory" >&2
+        exit 2
+      fi
+      output="$2"
+      shift 2
+      ;;
+    *)
+      echo "Usage: bash tools/build_console.sh [--open] [--output-dir directory]" >&2
+      exit 2
+      ;;
+  esac
+done
+# An alternate output lets a new build be reviewed without replacing the app
+# bundle of a running performance. Quit the old app before opening the new one.
 app="$output/MAM Console.app"
 mkdir -p "$output/module-cache" "$app/Contents/MacOS"
 cmake -S "$root" -B "$native" -G Ninja \
@@ -29,4 +45,4 @@ xcrun swiftc -swift-version 6 -parse-as-library -O -warnings-as-errors \
 cp "$root/apps/macos/Info.plist" "$app/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$app"
 printf '\nBuilt: %s\nAudio starts only when you press Start in the app.\n' "$app"
-if [[ "${1:-}" == "--open" ]]; then open "$app"; fi
+if [[ "$open_app" == true ]]; then open "$app"; fi

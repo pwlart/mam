@@ -2,6 +2,7 @@
 
 #include "LiveMidiControlMap.hpp"
 #include "LiveParameters.hpp"
+#include "PolySynth.hpp"
 #include "../hardware/MidiInbox.hpp"
 #include "../instruments/tb303/Tb303ExtSynth.hpp"
 #include <array>
@@ -12,6 +13,7 @@
 namespace mam::live {
 
 struct LiveMidiStats {
+    LiveInstrument instrument = LiveInstrument::Acid;
     uint64_t callbacks = 0, renderedFrames = 0, messages = 0;
     uint64_t ignoredMessages = 0, notesStarted = 0, panics = 0, faults = 0;
     uint64_t duplicateNoteOns = 0, noteOffs = 0, unmatchedNoteOffs = 0;
@@ -19,7 +21,7 @@ struct LiveMidiStats {
     uint64_t malformedBytes = 0, interruptedMessages = 0;
     float peak = 0;
     // Latest completed block (not a peak-hold meter or an atomic snapshot of
-    // every field below). The voice is currently mono duplicated into L/R.
+    // every field below). Both instruments render mono duplicated into L/R.
     float meterLeft = 0, meterRight = 0;
     float cutoffHz = 800, resonance = 0.3f, envelopeMod = 0.5f, gainDb = -18;
     uint64_t panicDiscardedMessages = 0;
@@ -27,8 +29,13 @@ struct LiveMidiStats {
     // One coherent voice snapshot from the latest completed render block.
     // Counts above may advance independently; this is not an event trace.
     uint32_t heldKeys = 0, sustainedKeys = 0;
+    uint32_t activeVoices = 0;
+    uint64_t stolenVoices = 0;
     int activeNote = -1;
     bool sustain = false, amplitudeActive = false;
+    // Applied control targets, not per-sample smoothing positions. Individual
+    // parameters may advance independently of the coherent voice snapshot.
+    std::array<float, liveParameterCount> parameterValues = defaultLiveParameterValues();
 };
 
 // One audio consumer owns all voice state. MIDI callbacks may call receive();
@@ -39,7 +46,7 @@ struct LiveMidiStats {
 class LiveMidiRenderer {
 public:
     LiveMidiRenderer(double sampleRate, uint32_t maxFrames, uint8_t channel, float gainDb,
-                     LiveMidiControlMap controls = {});
+                     LiveMidiControlMap controls = {}, LiveInstrument instrument = LiveInstrument::Acid);
     void receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept;
     bool renderBlock(std::span<float> interleavedStereo, uint32_t frames) noexcept;
     void requestStop() noexcept;
@@ -70,6 +77,8 @@ private:
     void resetControllers() noexcept;
     void publishVoiceState() noexcept;
     void applyParameters() noexcept;
+    void updatePolyParameters() noexcept;
+    float renderAcidSample() noexcept;
     bool inputFault() const noexcept;
     bool fail(std::span<float> output) noexcept;
 
@@ -79,10 +88,12 @@ private:
     static_assert(std::atomic<bool>::is_always_lock_free);
     hardware::MidiInbox inbox_;
     Tb303ExtSynth synth_;
+    PolySynth poly_;
     std::array<Key, 128> keys_{};
     const uint32_t maxFrames_;
     const uint8_t channel_;
     const LiveMidiControlMap controls_;
+    const LiveInstrument instrument_;
     float gain_, targetGain_, targetGainDb_;
     const float attackStep_, releaseStep_;
     uint64_t order_ = 0;
@@ -92,6 +103,11 @@ private:
     float cutoff_ = 800, targetCutoff_ = 800;
     float resonance_ = 0.3f, targetResonance_ = 0.3f;
     float envMod_ = 0.5f, targetEnvMod_ = 0.5f;
+    float glide_ = 5, drive_ = 0.08f, tune_ = 0;
+    // Acid waveform switches use a short fade down/up; the default sound path
+    // retains exactly the original arithmetic when there is no switch.
+    float waveformGain_ = 1;
+    std::array<float, liveParameterCount> parameterTargets_ = defaultLiveParameterValues();
     const float controlSmooth_;
     std::atomic<bool> stopped_{false};
     std::atomic<uint64_t> callbacks_{0}, renderedFrames_{0}, messages_{0};
@@ -100,8 +116,9 @@ private:
     std::atomic<uint32_t> voiceState_{0};
     std::atomic<float> peak_{0};
     std::atomic<float> meter_{0};
-    std::array<std::atomic<float>, 4> parameterRequests_{};
-    std::atomic<float> cutoffTarget_{800}, resonanceTarget_{0.3f}, envModTarget_{0.5f}, gainDbTarget_{-18};
+    std::array<std::atomic<float>, liveParameterCount> parameterRequests_{};
+    std::array<std::atomic<float>, liveParameterCount> publishedParameters_{};
+    std::atomic<uint64_t> stolenVoices_{0};
     std::atomic<bool> panicRequested_{false};
     std::atomic<uint64_t> panicDiscardedMessages_{0};
 };

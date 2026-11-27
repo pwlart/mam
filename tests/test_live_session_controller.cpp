@@ -24,13 +24,17 @@ struct FakeState {
     std::atomic<unsigned> factories{0}, activations{0}, closes{0}, destroyed{0}, controls{0}, panics{0};
     std::atomic<float> cutoff{0}, cutoffAtActivation{0};
     std::atomic<unsigned> controlsAtActivation{0};
+    std::atomic<LiveInstrument> instrument{LiveInstrument::Acid};
+    std::array<std::atomic<float>, liveParameterCount> parameterValues{};
+    std::array<std::atomic<float>, liveParameterCount> valuesAtActivation{};
 };
 
 class FakeBackend final : public LiveSessionBackend {
 public:
     explicit FakeBackend(std::shared_ptr<FakeState> state) : state_(std::move(state)) {}
     ~FakeBackend() override { state_->destroyed.fetch_add(1); }
-    LiveSessionDeviceInfo prepare(const LiveMidiOptions&) override {
+    LiveSessionDeviceInfo prepare(const LiveMidiOptions& options) override {
+        state_->instrument.store(options.instrument);
         std::unique_lock lock(state_->mutex);
         state_->prepareEntered = true;
         state_->changed.notify_all();
@@ -41,6 +45,8 @@ public:
         return {"Generated output", "fixture-output", "Generated MIDI", 48000, 128, 2, 512};
     }
     void activate() override {
+        for (size_t i = 0; i < liveParameterCount; ++i)
+            state_->valuesAtActivation[i].store(state_->parameterValues[i].load());
         state_->cutoffAtActivation.store(state_->cutoff.load());
         state_->controlsAtActivation.store(state_->controls.load());
         active_ = true; state_->activations.fetch_add(1);
@@ -59,7 +65,8 @@ public:
         return result;
     }
     bool setParameter(LiveParameter parameter, float value) override {
-        if (!validLiveParameter(parameter, value)) return false;
+        if (!validLiveParameter(state_->instrument.load(), parameter, value)) return false;
+        state_->parameterValues[static_cast<size_t>(parameter)].store(value);
         if (parameter == LiveParameter::CutoffHz) state_->cutoff.store(value);
         state_->controls.fetch_add(1);
         return true;
@@ -357,6 +364,79 @@ TEST_CASE("live session initial preset is applied before audio activation") {
     REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
     CHECK(state->cutoffAtActivation == 2400);
     CHECK(state->controlsAtActivation == 3);
+    controller.requestStop();
+    REQUIRE(eventually([&] { return terminal(controller.snapshot()); }));
+}
+
+TEST_CASE("live session rejects invalid instrument presets before device preparation") {
+    const auto state = std::make_shared<FakeState>();
+    LiveSessionController controller(factory(state));
+    auto invalid = options();
+    invalid.instrument = static_cast<LiveInstrument>(99);
+    CHECK_FALSE(controller.start(invalid));
+    invalid = options();
+    invalid.initialSoundParameters = defaultLiveParameterValues();
+    invalid.initialParameters = {800, 0.3f, 0.5f};
+    CHECK_FALSE(controller.start(invalid));
+    invalid.initialParameters.reset();
+    (*invalid.initialSoundParameters)[5] = 100; // Acid has no keyboard ADSR.
+    CHECK_FALSE(controller.start(invalid));
+    invalid.initialSoundParameters = defaultLiveParameterValues();
+    (*invalid.initialSoundParameters)[4] = 2; // Triangle is Poly-only.
+    CHECK_FALSE(controller.start(invalid));
+    invalid.instrument = LiveInstrument::Poly;
+    (*invalid.initialSoundParameters)[4] = 1.5f;
+    CHECK_FALSE(controller.start(invalid));
+    invalid.initialSoundParameters = defaultLiveParameterValues();
+    (*invalid.initialSoundParameters)[3] = -12; // Output must agree before activation.
+    CHECK_FALSE(controller.start(invalid));
+    invalid.initialSoundParameters = defaultLiveParameterValues();
+    (*invalid.initialSoundParameters)[11] = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(controller.start(invalid));
+    CHECK(state->factories == 0);
+    CHECK(state->activations == 0);
+}
+
+TEST_CASE("live session admits all Poly preset controls before activation") {
+    const auto state = std::make_shared<FakeState>();
+    LiveSessionController controller(factory(state));
+    auto initial = options();
+    initial.instrument = LiveInstrument::Poly;
+    initial.initialSoundParameters = defaultLiveParameterValues();
+    (*initial.initialSoundParameters)[4] = 3;
+    (*initial.initialSoundParameters)[5] = 125;
+    (*initial.initialSoundParameters)[7] = 0.4f;
+    (*initial.initialSoundParameters)[8] = 800;
+    (*initial.initialSoundParameters)[11] = -12;
+    REQUIRE(controller.start(initial));
+    REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
+    CHECK(state->instrument == LiveInstrument::Poly);
+    CHECK(state->controlsAtActivation == liveParameterCount);
+    for (size_t i = 0; i < liveParameterCount; ++i)
+        CHECK(state->valuesAtActivation[i].load() == (*initial.initialSoundParameters)[i]);
+    controller.requestStop();
+    REQUIRE(eventually([&] { return terminal(controller.snapshot()); }));
+}
+
+TEST_CASE("live session parameter acceptance follows the selected instrument across restarts") {
+    const auto state = std::make_shared<FakeState>();
+    LiveSessionController controller(factory(state));
+    REQUIRE(controller.start(options()));
+    REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
+    CHECK_FALSE(controller.setParameter(LiveParameter::AttackMs, 50));
+    CHECK_FALSE(controller.setParameter(LiveParameter::Waveform, 2));
+    CHECK(controller.setParameter(LiveParameter::Waveform, 1));
+    controller.requestStop();
+    REQUIRE(eventually([&] { return terminal(controller.snapshot()); }));
+    auto poly = options();
+    poly.instrument = LiveInstrument::Poly;
+    REQUIRE(controller.start(poly));
+    REQUIRE(eventually([&] { return controller.snapshot().state == LiveSessionState::Running; }));
+    CHECK(controller.setParameter(LiveParameter::AttackMs, 50));
+    CHECK(controller.setParameter(LiveParameter::Waveform, 2));
+    CHECK_FALSE(controller.setParameter(LiveParameter::Waveform, 2.5f));
+    CHECK(eventually([&] { return state->parameterValues[5].load() == 50 &&
+                                 state->parameterValues[4].load() == 2; }));
     controller.requestStop();
     REQUIRE(eventually([&] { return terminal(controller.snapshot()); }));
 }

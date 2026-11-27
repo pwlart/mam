@@ -66,9 +66,17 @@ arrangements. Generated Float32 buses are mixed and checked through MAM.
 - A monophonic live acid voice with explicit MIDI/audio selection, key release,
   sustain, pitch bend, configurable filter-control CC routes and bounded sessions.
   See [live MIDI](docs/LIVE-MIDI.md).
-- A local SwiftUI console with device selection, Start/Stop/Panic, acid controls,
-  meters and portable presets. Build separately with `bash tools/build_console.sh`;
-  opening it never starts audio. See [macOS console](docs/MACOS-CONSOLE.md).
+- A local SwiftUI console with **Acid + Poly**: the existing monophonic acid
+  instrument and an eight-voice keyboard synth for chords and sustained notes.
+  Waveform, glide, drive and tuning controls, Poly envelopes, factory presets,
+  meters and portable sound presets share explicit device/Start/Stop/Panic
+  controls. Build separately with `bash tools/build_console.sh`; opening it
+  never starts audio. See [macOS console](docs/MACOS-CONSOLE.md).
+
+Musical development now leads the [roadmap](docs/ROADMAP.md): playable
+instruments, then modulation/effects, chip/percussion, grooves and production
+tools. Existing graph effects and sequencers are not yet exposed in the live
+console. The CLI's `live midi` command continues to select the acid voice.
 
 MAM is not yet a DAW, a VST/AU host, a Linux/Windows application or a
 cycle-accurate chip emulator. Native strict JSON Schema validation is explicitly

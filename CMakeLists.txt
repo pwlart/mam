@@ -98,7 +98,7 @@ add_library(mam_hardware STATIC src/hardware/AudioDevices.cpp src/hardware/MidiD
 target_link_libraries(mam_hardware PUBLIC mam_dependencies PRIVATE mam_midi mam_midi_client mam_midi_report Threads::Threads
     "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
 target_compile_options(mam_hardware PRIVATE -fblocks)
-add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/LiveSessionWatchdog.cpp)
+add_library(mam_live_core STATIC src/live/LiveMidiRenderer.cpp src/live/PolySynth.cpp src/live/LiveSessionWatchdog.cpp)
 target_link_libraries(mam_live_core PUBLIC mam_midi)
 add_library(mam_live_cli STATIC src/app/LiveMidiCli.cpp)
 add_library(mam_live_platform STATIC src/live/LiveMidiSession.cpp src/live/LiveSessionController.cpp src/live/LiveAudioBuffers.cpp)

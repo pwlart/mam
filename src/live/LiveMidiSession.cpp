@@ -432,7 +432,8 @@ Json statsJson(const LiveMidiStats& stats) {
         {"note_offs", stats.noteOffs}, {"unmatched_note_offs", stats.unmatchedNoteOffs},
         {"held_keys", stats.heldKeys}, {"sustained_keys", stats.sustainedKeys},
         {"active_note", stats.activeNote}, {"sustain", stats.sustain},
-        {"amplitude_active", stats.amplitudeActive},
+        {"amplitude_active", stats.amplitudeActive}, {"instrument_id", static_cast<int>(stats.instrument)},
+        {"active_voices", stats.activeVoices}, {"stolen_voices", stats.stolenVoices},
         {"panics", stats.panics}, {"faults", stats.faults},
         {"dropped_messages", stats.droppedMessages}, {"dropped_input_chunks", stats.droppedInputChunks},
         {"stream_discontinuities", stats.streamDiscontinuities}, {"malformed_bytes", stats.malformedBytes},
@@ -466,7 +467,7 @@ public:
             throw std::runtime_error("Selected audio device UID no longer matches its ID");
         const auto format = prepareAudio(connection_, device_);
         connection_.state->renderer = std::make_unique<LiveMidiRenderer>(format.mSampleRate,
-            connection_.state->maxFrames, options.channel, options.gainDb, options.controls);
+            connection_.state->maxFrames, options.channel, options.gainDb, options.controls, options.instrument);
         prepareMidi(connection_, options.sourceUniqueId);
         verifySelection();
         return {device_.name, device_.uid, sourceName(connection_.source), format.mSampleRate,
@@ -525,7 +526,8 @@ private:
 };
 
 Json startupJson(const LiveMidiOptions& options, const LiveSessionDeviceInfo& device) {
-    return {{"event", "live_started"}, {"instrument", "MAM live acid (TB303 legacy core with explicit outer gate)"},
+    return {{"event", "live_started"}, {"instrument", options.instrument == LiveInstrument::Acid
+        ? "MAM live acid (TB303 legacy core with explicit outer gate)" : "MAM live Poly (8 keyboard voices)"},
         {"source_unique_id", options.sourceUniqueId}, {"source_name", device.sourceName},
         {"output_device_id", options.outputDeviceId}, {"output_device_name", device.outputName},
         {"channel", options.channel}, {"gain_db", options.gainDb}, {"requested_seconds", options.seconds},

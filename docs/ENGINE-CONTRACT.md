@@ -15,7 +15,7 @@ meets a hard realtime contract. Detailed findings: [nodeFlow adoption](NODEFLOW-
 | Native stem render | Fixed manifest order; bounded PCM reads/writes; integer frame placement | Preserve source windows, summation order and format contracts; publish completion last |
 | Python jobs | Separate optional process, timeout, strict job schema, provenance/cache | File-based boundaries; no Python execution or package installation in the callback |
 | Hardware diagnostics | Read-only inventory and explicitly selected input-only MIDI monitoring | Bounded callback storage, explicit losses, no audio activation or second producer on the audio command queue |
-| Live MIDI acid | Explicit MIDI input and HAL stereo output, separate monophonic voice | One audio consumer owns the voice; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
+| Live MIDI instruments | Explicit MIDI input and HAL stereo output; legacy Acid or fixed eight-voice Poly selected before activation | One audio consumer owns instrument/voice state; bounded block-boundary input, fail-stop on loss, wall-clock duration/watchdog; no legacy queue producer |
 | macOS console | SwiftUI values/commands through a replaceable backend and native C adapter | UI calls stay off audio; one owned session worker performs device lifecycle; restart requires completed cleanup |
 | Realtime callback | Prepared graph/session paths use fixed routing/buffers and bounded numeric telemetry | No lazy allocation, locks, waits, file/network I/O or formatting; custom nodes need independent validation |
 
@@ -29,9 +29,13 @@ separately from client stream formats and measurements. A capture deadline is
 independent of incoming messages; platform calls or blocking output can still
 delay exit. Discovery and generated MIDI tests do not verify a physical device.
 
-[Live MIDI](LIVE-MIDI.md) uses the existing acid oscillator/filter with a separate
-keyboard gate. It preserves legacy sequencing behavior. Packet timestamps are
-not mapped to frames: a bounded batch is applied at each callback boundary.
+[Live MIDI](LIVE-MIDI.md) retains the existing acid oscillator/filter and
+separate keyboard gate for the CLI/default instrument. The console can also
+select a new eight-voice Poly instrument with explicit keyboard envelopes and
+fixed voice storage. Instrument selection is a stopped-session boundary; live
+parameter requests do not replace a running instrument or mutate graph topology.
+Legacy sequencing behavior remains separate. Packet timestamps are not mapped
+to frames: a bounded batch is applied at each callback boundary.
 The HAL path selects an explicit output at its current rate and reports client
 format separately. It does not change hardware defaults/rate/buffer settings.
 
@@ -41,6 +45,14 @@ retain finite limits. GUI parameter slots coalesce independently of the MIDI
 queue. A failed native disposal quarantines the process rather than freeing an
 active callback or allowing repeated retained contexts. Audio remains in the
 native backend; the planned RPC transport is not implemented or used by callbacks.
+
+The live parameter contract defines instrument applicability as well as stable
+IDs, ranges and defaults. Unsupported controls and fractional waveform IDs
+are rejected before activation/command admission. A complete initial sound is
+validated before any of its values are applied. The Poly voice allocator has a
+fixed capacity of eight; note stealing is deterministic and counted, and a
+stolen held key is not resurrected when another key is released. Poly release
+and sustain behavior are distinct from Acid's last-note-priority gate.
 
 The [offline session contract](OFFLINE-SESSIONS.md) defines remainder placement,
 zero-loop behavior, output-size guards and last-segment statistics. Its corrected

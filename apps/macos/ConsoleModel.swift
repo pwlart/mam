@@ -7,6 +7,8 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var selection: DeviceSelection
     @Published private(set) var snapshot = EngineSnapshot()
     @Published private(set) var parameters: [ParameterDescriptor] = []
+    @Published private(set) var instruments: [InstrumentDescriptor] = []
+    @Published private(set) var instrument: ConsoleInstrument = .acid
     @Published private(set) var values: [Int: Float] = [:]
     @Published private(set) var refreshing = false
     @Published private(set) var pendingStart = false
@@ -40,6 +42,9 @@ final class ConsoleModel: ObservableObject {
         makePreset().valid(for: parameters) && validControlMap &&
         inventory.map { selection.canStart(in: $0) } == true
     }
+    var selectedInstrument: InstrumentDescriptor? { instruments.first { $0.id == instrument } }
+    var visibleParameters: [ParameterDescriptor] { parameters.filter { $0.supports(instrument) } }
+    var canEditSound: Bool { !pendingStart && !terminating && snapshot.state != .preparing && snapshot.state != .stopping }
     var validControlMap: Bool {
         let controls = [cutoffCC, resonanceCC, envelopeCC]
         return controls.allSatisfy { (0..<120).contains($0) && $0 != 64 } && Set(controls).count == 3
@@ -76,6 +81,7 @@ final class ConsoleModel: ObservableObject {
                 guard let self, !self.terminating else { return }
                 switch result {
                 case .success(let catalog) where catalog.valid:
+                    self.instruments = catalog.instruments.sorted { $0.id.rawValue < $1.id.rawValue }
                     self.parameters = catalog.parameters.sorted { $0.id < $1.id }
                     self.values = Dictionary(uniqueKeysWithValues: catalog.parameters.map { ($0.id, $0.defaultValue) })
                 case .success: self.message = "The engine parameter definitions are invalid. Playback is disabled."
@@ -121,10 +127,19 @@ final class ConsoleModel: ObservableObject {
         preferences.save(selection)
     }
 
+    func selectInstrument(_ selected: ConsoleInstrument) {
+        guard !active, selected != instrument, instruments.contains(where: { $0.id == selected }) else { return }
+        instrument = selected
+        values = Dictionary(uniqueKeysWithValues: parameters.map { ($0.id, $0.defaultValue) })
+        pendingParameters.removeAll()
+        editingParameters.removeAll()
+        stateEpoch &+= 1
+        message = ""
+    }
+
     func start() {
         guard canStart, let inventory, let output = inventory.output(for: selection.audioUID),
-              let input = inventory.input(for: selection.midiID), let gain = values[3],
-              let cutoff = values[0], let resonance = values[1], let envelope = values[2] else { return }
+              let input = inventory.input(for: selection.midiID) else { return }
         pendingStart = true
         startAcknowledged = false
         stateEpoch &+= 1
@@ -134,8 +149,8 @@ final class ConsoleModel: ObservableObject {
         pendingParameters.removeAll()
         preferences.save(selection)
         let request = SessionRequest(outputID: output.id, outputUID: output.uid, sourceID: input.uniqueID, channel: UInt8(channel),
-            gainDB: gain, cutoffCC: UInt8(cutoffCC), resonanceCC: UInt8(resonanceCC), envelopeCC: UInt8(envelopeCC),
-            cutoffHz: cutoff, resonance: resonance, envelopeMod: envelope)
+            cutoffCC: UInt8(cutoffCC), resonanceCC: UInt8(resonanceCC), envelopeCC: UInt8(envelopeCC),
+            instrument: instrument, parameters: parameters.map { values[$0.id] ?? $0.defaultValue })
         backend.start(request) { [weak self] accepted in
             Task { @MainActor in
                 guard let self, !self.terminating else { return }
@@ -158,7 +173,12 @@ final class ConsoleModel: ObservableObject {
     }
 
     func setParameter(_ parameter: ParameterDescriptor, normalized: Double) {
-        let value = parameter.value(at: normalized)
+        setParameter(parameter, value: parameter.value(at: normalized))
+    }
+
+    func setParameter(_ parameter: ParameterDescriptor, value: Float) {
+        guard canEditSound, parameter.accepts(value, for: instrument),
+              parameters.contains(where: { $0.id == parameter.id }) else { return }
         values[parameter.id] = value
         if snapshot.state == .running { pendingParameters[parameter.id] = value }
     }
@@ -170,10 +190,12 @@ final class ConsoleModel: ObservableObject {
         if !parameterCommandInFlight, snapshot.state == .running,
            let id = pendingParameters.keys.sorted().first, let value = pendingParameters.removeValue(forKey: id) {
             parameterCommandInFlight = true
+            let commandEpoch = stateEpoch
             backend.setParameter(id, value: value) { [weak self] accepted in
                 Task { @MainActor in
                     guard let self, !self.terminating else { return }
                     self.parameterCommandInFlight = false
+                    guard self.stateEpoch == commandEpoch else { return }
                     if !accepted { self.message = "The parameter update was refused; its value has not been applied." }
                 }
             }
@@ -190,10 +212,9 @@ final class ConsoleModel: ObservableObject {
                 case .success(let state):
                     self.snapshot = state
                     if self.startAcknowledged { self.pendingStart = false }
-                    if state.state == .running {
-                        for parameter in self.parameters where !self.parameterCommandInFlight && !self.editingParameters.contains(parameter.id) && self.pendingParameters[parameter.id] == nil {
-                            if let value = state.renderer.value(for: parameter.id), value.isFinite,
-                               (parameter.minimum...parameter.maximum).contains(value) { self.values[parameter.id] = value }
+                    if state.state == .running && state.renderer.instrument == self.instrument {
+                        for parameter in self.visibleParameters where !self.parameterCommandInFlight && !self.editingParameters.contains(parameter.id) && self.pendingParameters[parameter.id] == nil {
+                            if let value = state.renderer.value(for: parameter.id), parameter.accepts(value, for: self.instrument) { self.values[parameter.id] = value }
                         }
                     }
                 case .failure(let failure): self.message = failure.message
@@ -210,23 +231,34 @@ final class ConsoleModel: ObservableObject {
     }
 
     func makePreset() -> ConsolePreset {
-        ConsolePreset(schemaVersion: 1, channel: channel, cutoffCC: cutoffCC,
+        ConsolePreset(schemaVersion: 2, instrument: instrument, channel: channel, cutoffCC: cutoffCC,
             resonanceCC: resonanceCC, envelopeCC: envelopeCC,
             parameters: values.map { ConsolePreset.Value(id: $0.key, value: $0.value) }.sorted { $0.id < $1.id })
     }
 
     func applyPreset(_ preset: ConsolePreset) {
         guard !active else { message = "Stop playback before loading a preset."; return }
-        guard preset.valid(for: parameters) else {
+        guard let migrated = preset.migrated(for: parameters), let selected = migrated.instrument else {
             message = "This preset has unsupported parameters, controller assignments or a different format version."
             return
         }
-        channel = preset.channel
-        cutoffCC = preset.cutoffCC
-        resonanceCC = preset.resonanceCC
-        envelopeCC = preset.envelopeCC
-        values = Dictionary(uniqueKeysWithValues: preset.parameters.map { ($0.id, $0.value) })
+        stateEpoch &+= 1
+        pendingParameters.removeAll()
+        editingParameters.removeAll()
+        instrument = selected
+        channel = migrated.channel
+        cutoffCC = migrated.cutoffCC
+        resonanceCC = migrated.resonanceCC
+        envelopeCC = migrated.envelopeCC
+        values = Dictionary(uniqueKeysWithValues: migrated.parameters.map { ($0.id, $0.value) })
         message = ""
+    }
+
+    func applyFactorySound(_ sound: FactorySound) {
+        guard let preset = sound.preset(using: parameters) else { message = "This sound is not supported by the engine definitions."; return }
+        // A sound choice preserves the player's controller/channel assignments.
+        applyPreset(ConsolePreset(schemaVersion: 2, instrument: preset.instrument, channel: channel,
+            cutoffCC: cutoffCC, resonanceCC: resonanceCC, envelopeCC: envelopeCC, parameters: preset.parameters))
     }
 
     func report(_ failure: String) { message = failure }

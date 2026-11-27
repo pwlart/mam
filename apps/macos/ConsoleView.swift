@@ -53,7 +53,7 @@ struct ConsoleView: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 7) {
                 Text("LIVE CONSOLE").font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(1.5)
-                Text("Monophonic acid · Community preview").font(.caption).foregroundStyle(.secondary)
+                Text("Acid + Poly · Community preview").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -163,31 +163,56 @@ struct ConsoleView: View {
     }
 
     private var instrument: some View {
-        card("04", "Acid voice") {
-            VStack(alignment: .leading, spacing: 17) {
-                ForEach(model.parameters) { parameter in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Text(parameter.name).font(.system(size: 12, weight: .medium))
-                            Spacer()
-                            Text(parameter.formatted(model.values[parameter.id] ?? parameter.defaultValue))
-                                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Studio.blue)
+        card("04", "Instrument") {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Picker("Instrument", selection: Binding(get: { model.instrument }, set: model.selectInstrument)) {
+                        ForEach(model.instruments) { instrument in
+                            Text("\(instrument.name) · \(instrument.voices) \(instrument.voices == 1 ? "voice" : "voices")").tag(instrument.id)
                         }
-                        Slider(value: Binding(
-                            get: { min(1, max(0, parameter.normalized(model.values[parameter.id] ?? parameter.defaultValue))) },
-                            set: { model.setParameter(parameter, normalized: $0) }
-                        ), in: 0...1, onEditingChanged: { model.setEditing(parameter.id, active: $0) })
-                        .tint(parameter.id == 3 ? Studio.pink : Studio.blue)
-                        .accessibilityLabel(parameter.name)
-                        .accessibilityValue(parameter.formatted(model.values[parameter.id] ?? parameter.defaultValue))
-                        .disabled(model.pendingStart || model.terminating || model.snapshot.state == .preparing || model.snapshot.state == .stopping)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).disabled(model.active || model.parameters.isEmpty)
+                    .help("Switch instruments while stopped. Selecting an instrument loads its default sound.")
+                    Menu("Sounds") {
+                        ForEach(FactorySound.allCases) { sound in
+                            Button(sound.rawValue) { model.applyFactorySound(sound) }
+                        }
+                    }.disabled(model.active || model.parameters.isEmpty)
+                }
+                Text(model.instrument == .acid ? "Monophonic bass and leads. Instrument and sound choices apply while stopped." : "Eight independent voices for chords and sustained textures. Instrument and sound choices apply while stopped.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let waveform = model.visibleParameters.first(where: { !$0.choices.isEmpty }) {
+                    HStack {
+                        Text(waveform.name).font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        Picker(waveform.name, selection: Binding(
+                            get: { model.values[waveform.id] ?? waveform.defaultValue },
+                            set: { model.setParameter(waveform, value: $0) }
+                        )) {
+                            ForEach(waveform.choices(for: model.instrument)) { choice in Text(choice.name).tag(choice.value) }
+                        }.labelsHidden().frame(width: 180).disabled(!model.canEditSound)
                     }
                 }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible(), spacing: 24)], spacing: 14) {
+                    ForEach(model.visibleParameters.filter { $0.choices.isEmpty && !(5...8).contains($0.id) && $0.id != 3 }) { parameter in
+                        parameterControl(parameter)
+                    }
+                }
+                if model.instrument == .poly {
+                    Divider()
+                    Text("AMPLITUDE / FILTER ENVELOPE").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible(), spacing: 24)], spacing: 14) {
+                        ForEach(model.visibleParameters.filter { (5...8).contains($0.id) }) { parameter in
+                            parameterControl(parameter)
+                        }
+                    }
+                }
+                if let output = model.visibleParameters.first(where: { $0.id == 3 }) { parameterControl(output) }
                 if model.parameters.isEmpty { Text("Loading instrument definitions…").font(.caption).foregroundStyle(.secondary) }
                 Divider()
                 HStack {
                     Button("Load preset…", action: loadPreset).disabled(model.active || model.parameters.isEmpty || model.presetBusy)
-                    Button("Save preset…", action: savePreset).disabled(model.parameters.isEmpty || !model.validControlMap || model.presetBusy)
+                    Button("Save preset…", action: savePreset).disabled(model.parameters.isEmpty || !model.validControlMap || model.presetBusy || model.pendingStart || model.terminating)
                     Spacer()
                     if model.presetBusy { ProgressView().controlSize(.small) }
                     Text("Native synth / no samples").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
@@ -196,12 +221,31 @@ struct ConsoleView: View {
         }
     }
 
+    private func parameterControl(_ parameter: ParameterDescriptor) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(parameter.name).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(parameter.formatted(model.values[parameter.id] ?? parameter.defaultValue))
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(Studio.blue)
+            }
+            Slider(value: Binding(
+                get: { min(1, max(0, parameter.normalized(model.values[parameter.id] ?? parameter.defaultValue))) },
+                set: { model.setParameter(parameter, normalized: $0) }
+            ), in: 0...1, onEditingChanged: { model.setEditing(parameter.id, active: $0) })
+            .tint(parameter.id == 3 ? Studio.pink : Studio.blue)
+            .accessibilityLabel(parameter.name)
+            .accessibilityValue(parameter.formatted(model.values[parameter.id] ?? parameter.defaultValue))
+            .disabled(!model.canEditSound)
+        }
+    }
+
     private var output: some View {
         card("05", "Signal") {
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(noteName(model.snapshot.renderer.activeNote)).font(.system(size: 32, weight: .medium, design: .monospaced)).foregroundStyle(Studio.blue)
-                    Text(model.snapshot.renderer.sustain ? "SUSTAIN ON" : "KEYBOARD")
+                    Text(model.snapshot.renderer.sustain ? "SUSTAIN ON" : "\(model.snapshot.state == .running ? model.snapshot.renderer.activeVoices : 0) / \(model.selectedInstrument?.voices ?? 1) VOICES")
                         .font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
                 }.frame(width: 86, alignment: .leading)
                 VStack(spacing: 8) {
@@ -227,6 +271,7 @@ struct ConsoleView: View {
                 metric("MIDI messages", model.snapshot.renderer.messages)
                 metric("Notes", model.snapshot.renderer.notesStarted)
                 metric("Held", UInt64(max(0, model.snapshot.renderer.heldKeys)))
+                metric("Voice steals", model.snapshot.renderer.stolenVoices)
                 metric("Lost messages", model.snapshot.renderer.droppedMessages)
                 metric("Lost chunks", model.snapshot.renderer.droppedInputChunks)
                 metric("Render faults", model.snapshot.renderer.faults)
@@ -276,7 +321,7 @@ struct ConsoleView: View {
         let panel = NSSavePanel()
         panel.title = "Save MAM sound preset"
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "acid.mam-preset.json"
+        panel.nameFieldStringValue = "\(model.instrument == .acid ? "acid" : "poly").mam-preset.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let preset = model.makePreset()
         model.presetBusy = true

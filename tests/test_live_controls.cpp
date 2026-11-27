@@ -32,9 +32,9 @@ TEST_CASE("live console parameter metadata and bounds are authoritative") {
     LiveMidiRenderer renderer(48000, 512, 1, -18);
     for (const auto& parameter : mam::live::liveParameters) {
         CHECK(mam::live::parameterInfo(parameter.id) == &parameter);
-        CHECK(renderer.setParameter(parameter.id, parameter.minimum));
-        CHECK(renderer.setParameter(parameter.id, parameter.maximum));
-        CHECK(renderer.setParameter(parameter.id, parameter.defaultValue));
+        for (float value : {parameter.minimum, parameter.maximum, parameter.defaultValue})
+            CHECK(renderer.setParameter(parameter.id, value) ==
+                mam::live::validLiveParameter(mam::live::LiveInstrument::Acid, parameter.id, value));
         CHECK_FALSE(renderer.setParameter(parameter.id, std::nextafter(parameter.minimum, -INFINITY)));
         CHECK_FALSE(renderer.setParameter(parameter.id, std::nextafter(parameter.maximum, INFINITY)));
         CHECK_FALSE(renderer.setParameter(parameter.id, std::numeric_limits<float>::quiet_NaN()));
@@ -79,8 +79,10 @@ TEST_CASE("live console coalesces parameters at nonzero boundaries with explicit
 
 TEST_CASE("live console default requests retain exact generated PCM") {
     LiveMidiRenderer untouched(44100, 512, 1, -18), defaults(44100, 512, 1, -18);
-    for (const auto& parameter : mam::live::liveParameters)
-        REQUIRE(defaults.setParameter(parameter.id, parameter.defaultValue));
+    for (const auto& parameter : mam::live::liveParameters) {
+        if (mam::live::parameterSupported(mam::live::LiveInstrument::Acid, parameter.id))
+            REQUIRE(defaults.setParameter(parameter.id, parameter.defaultValue));
+    }
     note(untouched); note(defaults);
     StereoBlock a{}, b{};
     for (size_t index = 0; index < 30; ++index) {

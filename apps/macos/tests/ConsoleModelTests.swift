@@ -26,14 +26,26 @@ private func inventory(outputID: UInt32 = 148, uid: String = "interface-a", extr
 }
 
 private func catalog() throws -> ParameterCatalog {
-    let json = """
-    {"parameters":[
-      {"id":0,"name":"Cutoff","unit":"Hz","minimum":80,"maximum":12000,"default_value":800,"logarithmic":true},
-      {"id":1,"name":"Resonance","unit":"","minimum":0,"maximum":0.95,"default_value":0.3},
-      {"id":2,"name":"Envelope","unit":"","minimum":0,"maximum":1,"default_value":0.5},
-      {"id":3,"name":"Gain","unit":"dB","minimum":-60,"maximum":-6,"default_value":-18}]}
-    """
-    return try JSONDecoder().decode(ParameterCatalog.self, from: Data(json.utf8))
+    let both: [ConsoleInstrument] = [.acid, .poly]
+    return ParameterCatalog(schemaVersion: 2, instruments: [
+        InstrumentDescriptor(id: .acid, name: "Acid", voices: 1),
+        InstrumentDescriptor(id: .poly, name: "Poly", voices: 8)
+    ], parameters: [
+        ParameterDescriptor(id: 0, name: "Cutoff", unit: "Hz", minimum: 80, maximum: 8000, defaultValue: 800, logarithmic: true),
+        ParameterDescriptor(id: 1, name: "Resonance", unit: "", minimum: 0, maximum: 0.6, defaultValue: 0.3),
+        ParameterDescriptor(id: 2, name: "Envelope", unit: "", minimum: 0, maximum: 1, defaultValue: 0.5),
+        ParameterDescriptor(id: 3, name: "Output", unit: "dB", minimum: -60, maximum: -6, defaultValue: -18),
+        ParameterDescriptor(id: 4, name: "Waveform", unit: "", minimum: 0, maximum: 3, defaultValue: 0, choices: [
+            ParameterChoice(value: 0, name: "Saw", instruments: both), ParameterChoice(value: 1, name: "Square", instruments: both),
+            ParameterChoice(value: 2, name: "Triangle", instruments: [.poly]), ParameterChoice(value: 3, name: "Sine", instruments: [.poly])]),
+        ParameterDescriptor(id: 5, name: "Attack", unit: "ms", minimum: 1, maximum: 3000, defaultValue: 10, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 6, name: "Decay", unit: "ms", minimum: 5, maximum: 5000, defaultValue: 250, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 7, name: "Sustain", unit: "", minimum: 0, maximum: 1, defaultValue: 0.7, instruments: [.poly]),
+        ParameterDescriptor(id: 8, name: "Release", unit: "ms", minimum: 5, maximum: 8000, defaultValue: 500, logarithmic: true, instruments: [.poly]),
+        ParameterDescriptor(id: 9, name: "Glide", unit: "ms", minimum: 0, maximum: 500, defaultValue: 5),
+        ParameterDescriptor(id: 10, name: "Drive", unit: "", minimum: 0, maximum: 1, defaultValue: 0.08),
+        ParameterDescriptor(id: 11, name: "Tune", unit: "st", minimum: -24, maximum: 24, defaultValue: 0)
+    ])
 }
 
 @main
@@ -101,10 +113,25 @@ struct ConsoleModelTests {
         try test("metadata validates before slider ranges are constructed") {
             let definitions = try catalog()
             try expect(definitions.valid, "Valid metadata rejected")
-            let duplicate = ParameterCatalog(parameters: [definitions.parameters[0], definitions.parameters[0], definitions.parameters[2], definitions.parameters[3]])
+            let duplicate = ParameterCatalog(schemaVersion: 2, instruments: definitions.instruments, parameters: [definitions.parameters[0]] + Array(definitions.parameters.dropLast()))
             try expect(!duplicate.valid, "Duplicate parameter ID accepted")
             let invalid = ParameterDescriptor(id: 0, name: "Broken", unit: "Hz", minimum: 4, maximum: 1, defaultValue: 2)
             try expect(!invalid.valid, "Reversed range accepted")
+        }
+        try test("native catalog wire format decodes instrument capabilities and choices") {
+            let fixture = try catalog()
+            let parameters: [[String: Any]] = fixture.parameters.map { parameter in
+                ["id": parameter.id, "name": parameter.name, "unit": parameter.unit,
+                 "minimum": parameter.minimum, "maximum": parameter.maximum, "default_value": parameter.defaultValue,
+                 "logarithmic": parameter.logarithmic ?? false,
+                 "instruments": parameter.instruments.map(\.rawValue),
+                 "choices": parameter.choices.map { ["value": $0.value, "name": $0.name, "instruments": $0.instruments.map(\.rawValue)] }]
+            }
+            let json: [String: Any] = ["schema_version": 2, "parameters": parameters,
+                "instruments": [["id": 0, "name": "Acid", "voices": 1], ["id": 1, "name": "Poly", "voices": 8]]]
+            let decoded = try JSONDecoder().decode(ParameterCatalog.self, from: JSONSerialization.data(withJSONObject: json))
+            try expect(decoded.valid && decoded.parameters[4].choices(for: .acid).count == 2 && decoded.parameters[4].choices(for: .poly).count == 4, "Native metadata wire contract did not decode")
+            try expect(!decoded.parameters[5].supports(.acid) && decoded.parameters[5].supports(.poly), "Envelope instrument support lost")
         }
         try test("cutoff slider has logarithmic range and exact endpoints") {
             let cutoff = try catalog().parameters[0]
@@ -114,7 +141,7 @@ struct ConsoleModelTests {
         }
         try test("portable preset round trip validates metadata and controller safety") {
             let definitions = try catalog().parameters
-            let values = definitions.map { ConsolePreset.Value(id: $0.id, value: $0.defaultValue) }
+            let values = definitions.prefix(4).map { ConsolePreset.Value(id: $0.id, value: $0.defaultValue) }
             let preset = ConsolePreset(schemaVersion: 1, channel: 1, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21, parameters: values)
             let encoded = try JSONEncoder().encode(preset)
             let decoded = try JSONDecoder().decode(ConsolePreset.self, from: encoded)
@@ -122,11 +149,73 @@ struct ConsoleModelTests {
             try expect(!String(decoding: encoded, as: UTF8.self).contains("uid"), "Preset includes machine identity")
             let reserved = ConsolePreset(schemaVersion: 1, channel: 1, cutoffCC: 64, resonanceCC: 71, envelopeCC: 21, parameters: values)
             try expect(!reserved.valid(for: definitions), "Sustain route override accepted")
-            let future = ConsolePreset(schemaVersion: 2, channel: 1, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21, parameters: values)
+            let future = ConsolePreset(schemaVersion: 3, channel: 1, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21, parameters: values)
             try expect(!future.valid(for: definitions), "Future preset version accepted")
             let invalidValues = [ConsolePreset.Value(id: 0, value: .infinity)] + Array(values.dropFirst())
             let invalid = ConsolePreset(schemaVersion: 1, channel: 1, cutoffCC: 70, resonanceCC: 71, envelopeCC: 21, parameters: invalidValues)
             try expect(!invalid.valid(for: definitions), "Nonfinite parameter accepted")
+        }
+        try test("legacy preset migrates to Acid and fills only new defaults") {
+            let definitions = try catalog().parameters
+            let legacy = ConsolePreset(schemaVersion: 1, channel: 2, cutoffCC: 74, resonanceCC: 71, envelopeCC: 1,
+                parameters: [.init(id: 0, value: 1600), .init(id: 1, value: 0.4), .init(id: 2, value: 0.8), .init(id: 3, value: -24)])
+            guard let migrated = legacy.migrated(for: definitions) else { throw TestFailure(message: "Legacy migration failed") }
+            try expect(migrated.schemaVersion == 2 && migrated.instrument == .acid && migrated.parameters.count == 12, "Migration lost version, instrument or fields")
+            try expect(migrated.parameters[0].value == 1600 && migrated.parameters[3].value == -24 && migrated.parameters[10].value == 0.08, "Migration changed old values or new defaults")
+        }
+        try test("factory sounds round trip and obey native instrument capabilities") {
+            let definitions = try catalog().parameters
+            for sound in FactorySound.allCases {
+                guard let preset = sound.preset(using: definitions) else { throw TestFailure(message: "Factory sound invalid: " + sound.rawValue) }
+                let decoded = try JSONDecoder().decode(ConsolePreset.self, from: JSONEncoder().encode(preset))
+                try expect(decoded.valid(for: definitions) && decoded.schemaVersion == 2, "Factory sound failed round trip")
+                try expect(decoded.parameters[3].value <= -18, "Factory sound exceeds conservative output gain")
+            }
+        }
+        try test("v2 rejects duplicate missing unknown and unsupported values") {
+            let definitions = try catalog().parameters
+            let defaults = definitions.map { ConsolePreset.Value(id: $0.id, value: $0.defaultValue) }
+            func valid(_ values: [ConsolePreset.Value], _ instrument: ConsoleInstrument? = .acid) -> Bool {
+                ConsolePreset(schemaVersion: 2, instrument: instrument, channel: 1, cutoffCC: 74, resonanceCC: 71, envelopeCC: 1, parameters: values).valid(for: definitions)
+            }
+            try expect(!valid(defaults, nil), "Missing instrument accepted")
+            try expect(!valid(Array(defaults.dropLast())), "Missing parameter accepted")
+            try expect(!valid([defaults[0]] + Array(defaults.dropLast())), "Duplicate parameter accepted")
+            try expect(!valid([.init(id: 100, value: 0)] + Array(defaults.dropFirst())), "Unknown parameter accepted")
+            for wave: Float in [0.5, 2, 3] {
+                var values = defaults; values[4] = .init(id: 4, value: wave)
+                try expect(!valid(values), "Unsupported acid waveform accepted")
+            }
+            var values = defaults; values[5] = .init(id: 5, value: 11)
+            try expect(!valid(values), "Inactive envelope value silently accepted")
+            try expect(valid(values, .poly), "Poly envelope value rejected")
+            values[4] = .init(id: 4, value: 0.5)
+            try expect(!valid(values, .poly), "Fractional poly waveform accepted")
+        }
+        try test("preset decoder rejects unknown fields and missing v2 instrument") {
+            let definitions = try catalog().parameters
+            let preset = FactorySound.polyKeys.preset(using: definitions)!
+            let data = try JSONEncoder().encode(preset)
+            let original = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            var cases: [[String: Any]] = []
+            var unknown = original; unknown["audio_device"] = "forbidden"; cases.append(unknown)
+            var missing = original; missing.removeValue(forKey: "instrument"); cases.append(missing)
+            var invalid = original; invalid["instrument"] = 99; cases.append(invalid)
+            var nested = original
+            var values = nested["parameters"] as! [[String: Any]]
+            values[0]["typo"] = 5; nested["parameters"] = values; cases.append(nested)
+            for value in cases {
+                do {
+                    _ = try JSONDecoder().decode(ConsolePreset.self, from: JSONSerialization.data(withJSONObject: value))
+                    throw TestFailure(message: "Malformed JSON preset accepted")
+                } catch is DecodingError { }
+            }
+        }
+        try test("poly telemetry exposes active voices and all applied targets") {
+            let data = Data(#"{"instrument":1,"active_voices":8,"stolen_voices":3,"parameter_values":[800,0.3,0.5,-18,2,10,250,0.7,500,5,0.08,0]}"#.utf8)
+            let voice = try JSONDecoder().decode(VoiceSnapshot.self, from: data)
+            try expect(voice.instrument == .poly && voice.activeVoices == 8 && voice.stolenVoices == 3, "Voice identity/capacity telemetry lost")
+            try expect(voice.value(for: 4) == 2 && voice.value(for: 8) == 500, "Extended applied targets lost")
         }
         try test("missing renderer snapshot is safe while session is preparing") {
             let json = #"{"state":"preparing","restart_allowed":true,"audio_started":false,"renderer":null}"#

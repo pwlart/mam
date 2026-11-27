@@ -80,3 +80,51 @@ TEST_CASE("live console parameter commands and full panic drain avoid C++ alloca
     CHECK(panicStats.meterLeft == 0);
     CHECK(freshNoteActive);
 }
+
+TEST_CASE("live poly chords stealing controls and release avoid C++ allocation") {
+    using mam::live::LiveParameter;
+    mam::live::LiveMidiRenderer renderer(48000, 512, 1, -18, {}, mam::live::LiveInstrument::Poly);
+    std::array<float, 1024> output{};
+    const std::array<uint8_t, 6> pedal{0xb0, 64, 127, 0xe0, 127, 127};
+    const std::array<uint8_t, 9> release{0xb0, 123, 0, 0xb0, 64, 0, 0xb0, 121, 0};
+    mam::testing::AllocationCounts counts;
+    bool healthy = true;
+    bool silent = false;
+    uint32_t voices = 0;
+    uint64_t stolen = 0;
+    {
+        mam::testing::AllocationWatch watch(counts);
+        for (const auto& parameter : mam::live::liveParameters)
+            healthy = renderer.setParameter(parameter.id, parameter.defaultValue) && healthy;
+        healthy = renderer.setParameter(LiveParameter::ReleaseMs, 5) && healthy;
+        renderer.receive(pedal, 0);
+        for (uint8_t note = 60; note < 72; ++note) {
+            const std::array<uint8_t, 3> message{0x90, note, 120};
+            renderer.receive(message, 1);
+        }
+        for (uint32_t frames : {0u, 1u, 512u, 7u, 128u})
+            healthy = renderer.renderBlock(std::span(output).first(frames * 2), frames) && healthy;
+        voices = renderer.stats().activeVoices;
+        stolen = renderer.stats().stolenVoices;
+        for (float waveform : {1.0f, 2.0f, 3.0f, 0.0f}) {
+            healthy = renderer.setParameter(LiveParameter::Waveform, waveform) && healthy;
+            healthy = renderer.setParameter(LiveParameter::Drive, waveform / 3) && healthy;
+            healthy = renderer.renderBlock(output, 512) && healthy;
+        }
+        renderer.receive(release, 2);
+        for (size_t index = 0; index < 20; ++index)
+            healthy = renderer.renderBlock(output, 512) && healthy;
+        silent = std::all_of(output.begin(), output.end(), [](float sample) { return sample == 0; });
+        renderer.requestPanic();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        renderer.requestStop();
+        healthy = renderer.renderBlock(output, 512) && healthy;
+        healthy = renderer.stats().faults == 0 && healthy;
+    }
+    CHECK(healthy);
+    CHECK(counts.allocations == 0);
+    CHECK(counts.deallocations == 0);
+    CHECK(voices == 8);
+    CHECK(stolen == 4);
+    CHECK(silent);
+}

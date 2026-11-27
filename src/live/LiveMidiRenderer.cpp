@@ -20,9 +20,10 @@ Tb303ExtParams voiceParams() {
 }
 
 LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
-                                 uint8_t channel, float gainDb, LiveMidiControlMap controls)
-    : synth_(voiceParams(), sampleRate),
-      maxFrames_(maxFrames), channel_(channel), controls_(controls),
+                                 uint8_t channel, float gainDb, LiveMidiControlMap controls,
+                                 LiveInstrument instrument)
+    : synth_(voiceParams(), sampleRate), poly_(sampleRate),
+      maxFrames_(maxFrames), channel_(channel), controls_(controls), instrument_(instrument),
       gain_(std::pow(10.0f, gainDb / 20.0f)),
       targetGain_(gain_), targetGainDb_(gainDb),
       attackStep_(static_cast<float>(1.0 / (sampleRate * 0.005))),
@@ -38,9 +39,13 @@ LiveMidiRenderer::LiveMidiRenderer(double sampleRate, uint32_t maxFrames,
         throw std::invalid_argument("Live MIDI gain must be -60..-6 dB");
     if (!controls.valid())
         throw std::invalid_argument("Live MIDI CC routes must be distinct, 0..119 excluding sustain CC64");
+    if (!validLiveInstrument(instrument))
+        throw std::invalid_argument("Live MIDI instrument must be Acid or Poly");
     for (auto& request : parameterRequests_)
         request.store(std::numeric_limits<float>::quiet_NaN(), std::memory_order_relaxed);
-    gainDbTarget_.store(gainDb, std::memory_order_relaxed);
+    parameterTargets_[static_cast<size_t>(LiveParameter::GainDb)] = gainDb;
+    for (size_t index = 0; index < parameterTargets_.size(); ++index)
+        publishedParameters_[index].store(parameterTargets_[index], std::memory_order_relaxed);
 }
 
 void LiveMidiRenderer::receive(std::span<const uint8_t> bytes, uint64_t hostTime) noexcept {
@@ -52,7 +57,7 @@ void LiveMidiRenderer::requestStop() noexcept {
 }
 
 bool LiveMidiRenderer::setParameter(LiveParameter parameter, float value) noexcept {
-    if (!validLiveParameter(parameter, value) || stopped_.load(std::memory_order_acquire)) return false;
+    if (!validLiveParameter(instrument_, parameter, value) || stopped_.load(std::memory_order_acquire)) return false;
     parameterRequests_[static_cast<size_t>(parameter)].store(value, std::memory_order_release);
     return true;
 }
@@ -66,6 +71,7 @@ void LiveMidiRenderer::applyParameters() noexcept {
         const float value = parameterRequests_[index].exchange(
             std::numeric_limits<float>::quiet_NaN(), std::memory_order_acq_rel);
         if (!std::isfinite(value)) continue;
+        parameterTargets_[index] = value;
         switch (static_cast<LiveParameter>(index)) {
             case LiveParameter::CutoffHz: targetCutoff_ = value; break;
             case LiveParameter::Resonance: targetResonance_ = value; break;
@@ -74,8 +80,35 @@ void LiveMidiRenderer::applyParameters() noexcept {
                 targetGainDb_ = value;
                 targetGain_ = std::pow(10.0f, value / 20.0f);
                 break;
+            case LiveParameter::Waveform:
+            case LiveParameter::AttackMs:
+            case LiveParameter::DecayMs:
+            case LiveParameter::Sustain:
+            case LiveParameter::ReleaseMs:
+            case LiveParameter::GlideMs:
+            case LiveParameter::Drive:
+            case LiveParameter::TuneSemitones: break;
         }
     }
+}
+
+void LiveMidiRenderer::updatePolyParameters() noexcept {
+    const auto value = [this](LiveParameter parameter) {
+        return parameterTargets_[static_cast<size_t>(parameter)];
+    };
+    PolySynthParameters parameters;
+    parameters.waveform = static_cast<int>(value(LiveParameter::Waveform));
+    parameters.cutoffHz = targetCutoff_;
+    parameters.resonance = targetResonance_;
+    parameters.envelopeMod = targetEnvMod_;
+    parameters.attackMs = value(LiveParameter::AttackMs);
+    parameters.decayMs = value(LiveParameter::DecayMs);
+    parameters.sustain = value(LiveParameter::Sustain);
+    parameters.releaseMs = value(LiveParameter::ReleaseMs);
+    parameters.glideMs = value(LiveParameter::GlideMs);
+    parameters.drive = value(LiveParameter::Drive);
+    parameters.tuneSemitones = value(LiveParameter::TuneSemitones);
+    poly_.setParameters(parameters);
 }
 
 bool LiveMidiRenderer::inputFault() const noexcept {
@@ -100,10 +133,12 @@ void LiveMidiRenderer::panic() noexcept {
     activeNote_ = -1;
     sustain_ = false;
     amplitude_ = targetAmplitude_ = 0;
+    if (instrument_ == LiveInstrument::Poly) poly_.panic();
     panics_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void LiveMidiRenderer::selectNote(bool retrigger) noexcept {
+    if (instrument_ == LiveInstrument::Poly) return;
     int selected = -1;
     uint64_t newest = 0;
     for (size_t note = 0; note < keys_.size(); ++note) {
@@ -140,7 +175,8 @@ void LiveMidiRenderer::noteOn(uint8_t note, uint8_t velocity) noexcept {
     key.velocity = velocity;
     key.sustained = false;
     notesStarted_.fetch_add(1, std::memory_order_relaxed);
-    selectNote(true);
+    if (instrument_ == LiveInstrument::Poly) poly_.noteOn(note, velocity);
+    else selectNote(true);
 }
 
 void LiveMidiRenderer::noteOff(uint8_t note) noexcept {
@@ -153,13 +189,15 @@ void LiveMidiRenderer::noteOff(uint8_t note) noexcept {
     }
     key.pressed = false;
     key.sustained = sustain_;
-    selectNote();
+    if (instrument_ == LiveInstrument::Poly) poly_.noteOff(note);
+    else selectNote();
 }
 
 void LiveMidiRenderer::releaseSustain() noexcept {
     sustain_ = false;
     for (auto& key : keys_) key.sustained = false;
-    selectNote();
+    if (instrument_ == LiveInstrument::Poly) poly_.setSustain(false);
+    else selectNote();
 }
 
 void LiveMidiRenderer::resetControllers() noexcept {
@@ -168,7 +206,8 @@ void LiveMidiRenderer::resetControllers() noexcept {
     targetEnvMod_ = 0.5f;
     bend_ = 0;
     releaseSustain();
-    if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_));
+    if (instrument_ == LiveInstrument::Poly) poly_.setPitchBend(0);
+    else if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_));
 }
 
 void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
@@ -186,7 +225,8 @@ void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
         const int value = static_cast<int>(message.data1) | (static_cast<int>(message.data2) << 7);
         const int distance = value - 8192;
         bend_ = 2.0f * static_cast<float>(distance) / (distance < 0 ? 8192.0f : 8191.0f);
-        if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_) + bend_);
+        if (instrument_ == LiveInstrument::Poly) poly_.setPitchBend(bend_);
+        else if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_) + bend_);
     } else if (kind == 0xb0) {
         const float normalized = static_cast<float>(message.data2) / 127.0f;
         if (message.data1 == controls_.envMod) { targetEnvMod_ = normalized; return; }
@@ -197,7 +237,10 @@ void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
         if (message.data1 == controls_.resonance) { targetResonance_ = 0.6f * normalized; return; }
         switch (message.data1) {
             case 64:
-                if (message.data2 >= 64) sustain_ = true;
+                if (message.data2 >= 64) {
+                    sustain_ = true;
+                    if (instrument_ == LiveInstrument::Poly) poly_.setSustain(true);
+                }
                 else releaseSustain();
                 break;
             case 120: panic(); break;
@@ -207,13 +250,52 @@ void LiveMidiRenderer::handle(const hardware::MidiMessage& message) noexcept {
                     if (key.pressed) key.sustained = sustain_;
                     key.pressed = false;
                 }
-                selectNote();
+                if (instrument_ == LiveInstrument::Poly) poly_.allNotesOff();
+                else selectNote();
                 break;
             default: ignoredMessages_.fetch_add(1, std::memory_order_relaxed); break;
         }
     } else {
         ignoredMessages_.fetch_add(1, std::memory_order_relaxed);
     }
+}
+
+float LiveMidiRenderer::renderAcidSample() noexcept {
+    if (amplitude_ < targetAmplitude_)
+        amplitude_ = std::min(targetAmplitude_, amplitude_ + attackStep_);
+    else if (amplitude_ > targetAmplitude_)
+        amplitude_ = std::max(targetAmplitude_, amplitude_ - releaseStep_);
+    cutoff_ += controlSmooth_ * (targetCutoff_ - cutoff_);
+    resonance_ += controlSmooth_ * (targetResonance_ - resonance_);
+    envMod_ += controlSmooth_ * (targetEnvMod_ - envMod_);
+    gain_ += controlSmooth_ * (targetGain_ - gain_);
+    synth_.params().cutoffHz = cutoff_;
+    synth_.params().resonance = resonance_;
+    synth_.params().envMod = envMod_;
+
+    glide_ += controlSmooth_ * (parameterTargets_[static_cast<size_t>(LiveParameter::GlideMs)] - glide_);
+    drive_ += controlSmooth_ * (parameterTargets_[static_cast<size_t>(LiveParameter::Drive)] - drive_);
+    synth_.params().glideMs = glide_;
+    synth_.params().drive = drive_;
+    const float previousTune = tune_;
+    tune_ += controlSmooth_ * (parameterTargets_[static_cast<size_t>(LiveParameter::TuneSemitones)] - tune_);
+    if (tune_ != previousTune) {
+        synth_.params().tuneSemitones = tune_;
+        if (activeNote_ >= 0) synth_.setPitch(static_cast<float>(activeNote_) + bend_);
+    }
+    const int waveform = static_cast<int>(parameterTargets_[static_cast<size_t>(LiveParameter::Waveform)]);
+    if (waveform != synth_.params().waveform) {
+        waveformGain_ = std::max(0.0f, waveformGain_ - attackStep_);
+        if (waveformGain_ == 0) synth_.params().waveform = waveform;
+    } else if (waveformGain_ < 1) {
+        waveformGain_ = std::min(1.0f, waveformGain_ + attackStep_);
+    }
+    const float raw = amplitude_ > 0 ? synth_.process() : 0;
+    if (!std::isfinite(raw) || !std::isfinite(amplitude_))
+        return std::numeric_limits<float>::quiet_NaN();
+    // Preserve the old expression exactly unless a waveform transition is active.
+    return waveformGain_ == 1 ? gain_ * std::tanh(raw * amplitude_)
+                             : gain_ * std::tanh(raw * amplitude_ * waveformGain_);
 }
 
 bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noexcept {
@@ -233,6 +315,9 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
     if (frames > std::numeric_limits<uint64_t>::max() - oldFrames) return fail(output);
 
     applyParameters();
+    // New notes capture the pending ADSR settings, including a preset admitted
+    // before activation. MIDI filter CCs in this block still take precedence.
+    if (instrument_ == LiveInstrument::Poly) updatePolyParameters();
     hardware::MidiMessage message;
     if (panicRequested_.exchange(false, std::memory_order_acq_rel)) {
         panic();
@@ -252,25 +337,18 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
         if (faults_.load(std::memory_order_relaxed) != 0) return fail(output);
     }
     if (inputFault()) return fail(output);
+    if (instrument_ == LiveInstrument::Poly) updatePolyParameters();
     float maximum = peak_.load(std::memory_order_relaxed);
     float blockMaximum = 0;
     for (uint32_t frame = 0; frame < frames; ++frame) {
-        if (amplitude_ < targetAmplitude_)
-            amplitude_ = std::min(targetAmplitude_, amplitude_ + attackStep_);
-        else if (amplitude_ > targetAmplitude_)
-            amplitude_ = std::max(targetAmplitude_, amplitude_ - releaseStep_);
-        cutoff_ += controlSmooth_ * (targetCutoff_ - cutoff_);
-        resonance_ += controlSmooth_ * (targetResonance_ - resonance_);
-        envMod_ += controlSmooth_ * (targetEnvMod_ - envMod_);
-        // Exactly unchanged when no gain command was received; a new target
-        // uses the same five-millisecond smoothing policy as filter controls.
-        gain_ += controlSmooth_ * (targetGain_ - gain_);
-        synth_.params().cutoffHz = cutoff_;
-        synth_.params().resonance = resonance_;
-        synth_.params().envMod = envMod_;
-        const float raw = amplitude_ > 0 ? synth_.process() : 0;
-        if (!std::isfinite(raw) || !std::isfinite(amplitude_)) return fail(output);
-        const float sample = gain_ * std::tanh(raw * amplitude_);
+        float sample;
+        if (instrument_ == LiveInstrument::Acid) sample = renderAcidSample();
+        else {
+            gain_ += controlSmooth_ * (targetGain_ - gain_);
+            const float raw = poly_.process();
+            if (!std::isfinite(raw)) return fail(output);
+            sample = gain_ * std::tanh(raw);
+        }
         if (!std::isfinite(sample)) return fail(output);
         output[static_cast<size_t>(frame) * 2] = sample;
         output[static_cast<size_t>(frame) * 2 + 1] = sample;
@@ -293,26 +371,35 @@ bool LiveMidiRenderer::renderBlock(std::span<float> output, uint32_t frames) noe
 }
 
 void LiveMidiRenderer::publishVoiceState() noexcept {
-    cutoffTarget_.store(targetCutoff_, std::memory_order_relaxed);
-    resonanceTarget_.store(targetResonance_, std::memory_order_relaxed);
-    envModTarget_.store(targetEnvMod_, std::memory_order_relaxed);
-    gainDbTarget_.store(targetGainDb_, std::memory_order_relaxed);
+    parameterTargets_[static_cast<size_t>(LiveParameter::CutoffHz)] = targetCutoff_;
+    parameterTargets_[static_cast<size_t>(LiveParameter::Resonance)] = targetResonance_;
+    parameterTargets_[static_cast<size_t>(LiveParameter::EnvelopeMod)] = targetEnvMod_;
+    parameterTargets_[static_cast<size_t>(LiveParameter::GainDb)] = targetGainDb_;
+    for (size_t index = 0; index < parameterTargets_.size(); ++index)
+        publishedParameters_[index].store(parameterTargets_[index], std::memory_order_relaxed);
     uint32_t held = 0, sustained = 0;
     for (const auto& key : keys_) {
         if (key.pressed) ++held;
         if (key.sustained) ++sustained;
     }
-    // Eight bits per count (0..128), eight for note+1 (0..128), two flags.
+    const bool amplitudeActive = instrument_ == LiveInstrument::Poly ? poly_.amplitudeActive() : amplitude_ > 0;
+    const uint32_t voices = instrument_ == LiveInstrument::Poly ? poly_.activeVoices() : amplitudeActive ? 1u : 0u;
+    const int note = instrument_ == LiveInstrument::Poly ? poly_.activeNote() : activeNote_;
+    if (instrument_ == LiveInstrument::Poly)
+        stolenVoices_.store(poly_.stolenVoices(), std::memory_order_relaxed);
+    // Eight bits per key count (0..128), eight for note+1 (0..128), two flags,
+    // four bits for sounding/releasing voices (0..8).
     // One atomic publication keeps these related fields coherent for readers.
     const uint32_t state = held | (sustained << 8) |
-        (static_cast<uint32_t>(activeNote_ + 1) << 16) |
+        (static_cast<uint32_t>(note + 1) << 16) |
         (static_cast<uint32_t>(sustain_) << 24) |
-        (static_cast<uint32_t>(amplitude_ > 0) << 25);
+        (static_cast<uint32_t>(amplitudeActive) << 25) | (voices << 26);
     voiceState_.store(state, std::memory_order_relaxed);
 }
 
 LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     LiveMidiStats result;
+    result.instrument = instrument_;
     result.callbacks = callbacks_.load(std::memory_order_relaxed);
     result.renderedFrames = renderedFrames_.load(std::memory_order_relaxed);
     result.messages = messages_.load(std::memory_order_relaxed);
@@ -330,10 +417,13 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.interruptedMessages = inbox_.interruptedMessages();
     result.peak = peak_.load(std::memory_order_relaxed);
     result.meterLeft = result.meterRight = meter_.load(std::memory_order_relaxed);
-    result.cutoffHz = cutoffTarget_.load(std::memory_order_relaxed);
-    result.resonance = resonanceTarget_.load(std::memory_order_relaxed);
-    result.envelopeMod = envModTarget_.load(std::memory_order_relaxed);
-    result.gainDb = gainDbTarget_.load(std::memory_order_relaxed);
+    for (size_t index = 0; index < result.parameterValues.size(); ++index)
+        result.parameterValues[index] = publishedParameters_[index].load(std::memory_order_relaxed);
+    result.cutoffHz = result.parameterValues[static_cast<size_t>(LiveParameter::CutoffHz)];
+    result.resonance = result.parameterValues[static_cast<size_t>(LiveParameter::Resonance)];
+    result.envelopeMod = result.parameterValues[static_cast<size_t>(LiveParameter::EnvelopeMod)];
+    result.gainDb = result.parameterValues[static_cast<size_t>(LiveParameter::GainDb)];
+    result.stolenVoices = stolenVoices_.load(std::memory_order_relaxed);
     result.panicDiscardedMessages = panicDiscardedMessages_.load(std::memory_order_relaxed);
     result.stopped = stopped_.load(std::memory_order_acquire);
     const auto state = voiceState_.load(std::memory_order_relaxed);
@@ -342,6 +432,7 @@ LiveMidiStats LiveMidiRenderer::stats() const noexcept {
     result.activeNote = static_cast<int>((state >> 16) & 0xff) - 1;
     result.sustain = (state & (1u << 24)) != 0;
     result.amplitudeActive = (state & (1u << 25)) != 0;
+    result.activeVoices = (state >> 26) & 0x0f;
     return result;
 }
 

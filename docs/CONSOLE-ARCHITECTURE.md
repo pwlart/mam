@@ -1,7 +1,8 @@
 # Native console and control boundary
 
-The first console is a SwiftUI macOS application controlling MAM's existing
-C++20 live acid voice. The UI depends on the Swift `ConsoleBackend` protocol.
+The console is a SwiftUI macOS application controlling MAM's C++20 live
+instruments: the existing monophonic Acid voice and a separate eight-voice Poly
+synth. The UI depends on the Swift `ConsoleBackend` protocol.
 Its initial `NativeConsoleBackend` implements that contract through a narrow
 C ABI backed by an owned C++ `LiveSessionController`. DSP objects and Graph
 storage never cross into Swift. There is no new Swift DSP implementation.
@@ -38,11 +39,27 @@ file access, RPC, locks or Swift object management.
 ## Controls and compatibility
 
 `LiveParameters.hpp` is the live control metadata authority: stable IDs,
-units, ranges and defaults. The UI reads those definitions rather than owning
-another copy. Presets carry a format version, the four parameter values,
-channel and CC map; loading validates everything before applying anything.
+units, ranges, defaults and instrument applicability. IDs 0..3 keep their
+cutoff/resonance/envelope/output meaning; waveform, attack, decay, sustain,
+release, glide, drive and tune extend the live subset to twelve parameters.
+The UI reads native definitions rather than owning another range table.
+Waveform IDs are discrete and instrument-specific; Acid accepts saw/square,
+while Poly also accepts triangle/sine. Poly's envelope stages are not acid
+controls. Unsupported combinations fail before activation/command admission.
+
+Version 2 presets carry the instrument, all parameter values, channel and CC
+map. Version 1 four-parameter presets migrate to Acid with the new values at
+compatible defaults. Loading validates everything before applying anything.
 Device selections are separate local preferences. Initial preset filter values
-are admitted before audio activation, not sent after the first notes.
+and the rest of the initial sound are admitted before audio activation, not
+sent after the first notes. Instrument selection and preset loading require
+a stopped session; they do not replace a playing engine underneath its callback.
+
+Poly owns a fixed bank of eight voices with explicit note gates, envelopes,
+sustain and deterministic stealing. It does not reuse the legacy sequencer's
+automatic gate as keyboard note-off. The renderer keeps MIDI admission and
+instrument processing on one audio consumer; the new bank adds no UI/DSP
+shared ownership. Default Acid still uses its original gate/filter path.
 
 Parameter requests coalesce in independent latest-value slots. MIDI retains its
 own inbox and event ordering. GUI controls apply before MIDI at the same block
@@ -58,6 +75,11 @@ output. Changing a device/rate/buffer/layout while running fails the session;
 automatic reconnection is future work.
 
 ## Transport direction
+
+The next user-facing work is musical: instrument choices, movement/effects,
+chip/percussion, grooves and production. The separate engine process remains
+planned after those initial musical improvements; it is not a prerequisite
+for Poly. See the current [milestones](ROADMAP.md).
 
 The maintainer has experience with gRPC and Cap'n Proto. The selected design
 keeps transport separate from the service and UI; the initial bridge is local,
@@ -100,6 +122,12 @@ fixtures cover device identity, unavailable selections, schema decoding and
 presets without hardware. Native sanitizer checks remain separate from GUI
 build/model checks. The final live audition verifies actual routing, key
 release, controls, start/stop and app quit; software checks cannot accept it.
+
+The Acid + Poly milestone additionally requires generated chord/release/sustain
+and voice-stealing cases, parameter bounds/discrete choices, version 1 preset
+migration and version 2 round trips. Preserve saved default-acid PCM comparisons
+independently from tests of the new sound. Hardware listening acceptance for
+Poly and the expanded controls remains pending.
 
 ## References
 

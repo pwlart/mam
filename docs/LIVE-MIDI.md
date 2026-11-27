@@ -4,6 +4,9 @@
 acid voice and one explicitly selected stereo audio output. It produces sound.
 It is a first keyboard-playing mode, separate from graph/session sequencing,
 offline renders and the read-only [hardware monitor](HARDWARE-DIAGNOSTICS.md).
+The [macOS console](MACOS-CONSOLE.md) additionally offers an eight-voice Poly
+instrument. That selection is not a new `live midi` command-line option; this
+guide describes the CLI's unchanged acid mode and its shared device lifecycle.
 
 ## Start a short session
 
@@ -185,13 +188,17 @@ operation and silence after release at revision a09ea4f. The listener confirmed
 that the previously reported background tone disappeared. This does not qualify
 every controller or device. Configurable CC routing needs its own local check.
 
-Next work: design timestamp-to-frame mapping, broader voice support and recovery
-behavior with explicit evidence. These remain separate from controller routing.
+The console's Poly instrument adds wider voice support. Timestamp-to-frame
+mapping and recovery behavior remain future work with separate evidence;
+adding voices does not change the current MIDI timing policy.
 
 ## Graphical control
 
-The [macOS console](MACOS-CONSOLE.md) provides the same acid voice through
-the shared owned session controller. Its explicit Start/Stop mode can run
+The [macOS console](MACOS-CONSOLE.md) provides the same acid voice and a separate
+eight-voice Poly synth through the shared owned session controller. It adds
+waveform, glide, drive and tuning controls, plus Poly ADSR controls and portable
+instrument presets. Instrument/preset changes require a stopped session;
+sound controls can change while playing. Its explicit Start/Stop mode can run
 continuously; this does not change the CLI's 1..300-second limit. Existing
 `live_started` CLI records remain preactivation reports for compatibility;
 the GUI's Running state confirms successful AudioUnit activation. Additional

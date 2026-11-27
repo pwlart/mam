@@ -51,7 +51,7 @@ do not make an unexecuted hosted check pass.
 
 ## What the suite checks
 
-The current development suite has 289 native CTest cases: 256 doctest units and 33
+The current development suite has 317 native CTest cases: 284 doctest units and 33
 integration/tooling checks (the released 0.1.0 snapshot had 38 native cases).
 The optional `python` preset adds one CTest entry
 running 69 worker, DSP and DigitalMania pytest cases:
@@ -119,8 +119,18 @@ configure `asan` or `ubsan` with `-DMAM_ENABLE_PYTHON_TESTS=ON` before building.
   platform. Swift recovery fixtures reject stale inventory, preserve missing
   saved identities, distinguish service failures and restore Start only after
   valid discovery. Actual CoreMIDI discovery/startup remains a separate check.
+- Poly instrument cases verify independent chord components, release from the
+  current envelope level, long high-rate envelope accuracy, duplicate gates,
+  sustain, deterministic eight-voice stealing, pitch changes and bounded output.
+  Renderer fixtures cover MIDI loss, Panic, concurrent parameter requests and
+  allocation observations in the new path. Full-preset validation rejects
+  invalid instrument settings before calling a device backend. Saved Acid PCM
+  comparisons preserve the pre-feature default sound; Poly is an intentional
+  new instrument whose listening acceptance remains separate.
 - `bash tools/test_console.sh` separately builds/runs Swift console fixtures
-  without a device. `bash tools/build_console.sh` builds the app; its Swift 6
+  without a device: 18 value/schema/preset cases and 16 lifecycle cases. They
+  cover v1 migration, v2 validation, instrument changes and stale responses.
+  `bash tools/build_console.sh` builds the app; its Swift 6
   compiler enforces actor/sendability checks. These do not establish hardware
   behavior, GUI accessibility or compatibility with every supported macOS.
 - Standalone factory and session consumers include their public header first

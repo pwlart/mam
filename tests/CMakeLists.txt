@@ -24,6 +24,8 @@ add_executable(mam_tests
     test_midi_inbox.cpp
     test_midi_report.cpp
     test_live_midi.cpp
+    test_poly_synth.cpp
+    test_live_poly.cpp
     test_live_midi_cli.cpp
     test_live_watchdog.cpp
     test_live_audio_buffers.cpp
