@@ -105,6 +105,35 @@ same clean revision. The change is confined to the console, tests and docs.
   review. Native sanitizers and PCM parity were last run for the controller
   monitor; this pass changed no native renderer or bridge source.
 
+## Standalone architecture, plans and launchers, 27 November 2026
+
+The maintainer reported “it is working” for the portable-map Release
+**b86c191065bc**. It became the first explicitly selected latest console.
+Detailed device and VoiceOver scenarios were not enumerated in that report.
+
+The organization change **c95badcdc2cf** was checked in an independent local
+clone in a path containing spaces. It started without a build directory and
+rebuilt the pinned console using only MAM’s history. The rebuilt bundle passed
+strict local signature verification. Its Console and embedded native Core
+both identified the same clean Release revision as the tested original.
+Preparing a second time reused that bundle.
+
+- All **369 default native tests** and **71 Swift tests** passed in the clone.
+  The generated pulse matched the earlier PCM across 540,225 stereo frames.
+- Missing, mismatched, dirty and damaged bundles were rejected. The stable
+  launcher selected the expected bundle from an unrelated working directory
+  and propagated Launch Services’ result with opening stubbed.
+- All 19 relocated architecture and plan documents retained their sections,
+  an indexed canonical path and a forwarding page. The current handover also
+  moved into documentation.
+- A second independent copy made with the checkout helper at **74b3d8f022cd**
+  preserved all 30 local branch tips, the tag and hosting remote. It prepared
+  the same clean Release without sharing the source Git object store. An
+  occupied destination was refused and its sentinel file remained intact.
+
+The refactor changed launcher and documentation ownership. The standalone
+checks used generated material and did not start a physical audio or MIDI session.
+
 ## Recording a new result
 
 Each new verification report should include:
