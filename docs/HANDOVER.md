@@ -15,8 +15,8 @@ Use [architecture](architecture/README.md) for implementation contracts and
 
 ## Try the MIDI Learn candidate
 
-From this revision, run `bash launch/console.sh prepare midi-learn`, then
-`bash launch/console.sh open midi-learn`. In **MIDI → Learn**, try the
+From this revision, run `bash launch/console.sh prepare midi-learn-02`, then
+`bash launch/console.sh open midi-learn-02`. In **MIDI → Learn**, try the
 [knob workflow](CONTROLLER-MAPS.md#learn-a-knob-in-the-review-console).
 Record the controller and playback result before changing the latest selection.
 

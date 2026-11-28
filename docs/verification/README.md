@@ -154,6 +154,20 @@ candidate `midi-learn`. The maintainer-tested `controller-maps` remains latest.
 - Device and listening acceptance is pending. Follow the
   [physical controller review](../plans/MIDI-LEARN.md).
 
+## MIDI Learn System Reset, 28 November 2026
+
+The arm64 Release **52d7417** is named `midi-learn-02`. The Console resource
+and embedded Core both report this clean revision and the bundle passed strict
+local signature verification. The physical knob and playback review is pending.
+
+- A generated MIDI System Reset before the first eligible CC left Learn armed
+  in **17ca288**. The new Swift regression failed on that implementation. The
+  corrected capture scans events in arrival order. It ignores pre-arm history,
+  cancels on a reset while waiting, and keeps a CC already captured before a reset.
+- The default native configure/build and all 369 CTest entries passed. The
+  console suite passed 31 value cases and 46 lifecycle cases. The AppKit layout
+  fixture rendered eleven views and passed the mounted navigation check.
+
 ## Recording a new result
 
 Each new verification report should include:
