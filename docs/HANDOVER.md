@@ -34,8 +34,8 @@ See [launchers](LAUNCHERS.md) and the [console guide](MACOS-CONSOLE.md).
 1. For detailed device coverage, review MIDI → Monitor with the keyboard. Compare a held chord, pedal
    release, a ninth Poly note and a moved knob with the displayed notes and CCs.
    Check keyboard focus and VoiceOver, including the persistent Panic button.
-2. Implement [MIDI Learn](plans/MIDI-LEARN.md) with a draft, conflict handling,
-   timeout, cancel and undo. Define native pickup and a compatible save format
+2. Review [MIDI Learn](plans/MIDI-LEARN.md) with a physical controller. Exercise
+   Replace, Swap, Cancel, timeout and Undo, then restart with the learned map. Define native pickup and a compatible save format
    before enabling that policy. Virtual MIDI routing follows separately.
 3. LFO movement and effects remain the next audible milestone.
 

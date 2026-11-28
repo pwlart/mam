@@ -180,7 +180,7 @@ with richer sound controls, presets, recent-output capture and live visual
 analysis. The live parameter subset has shared native metadata; this does not
 close the wider graph-schema or realtime coverage items.
 
-1. Implement the [MIDI Learn capture and conflict workflow](MIDI-LEARN.md).
+1. Review the [MIDI Learn capture and conflict workflow](MIDI-LEARN.md) with a controller.
    Continue the detailed keyboard and Inspector checks.
    The standalone build, view extraction and read-only monitor are implemented.
    Compare notes, sustain, stolen voices and CC values with a physical controller. The

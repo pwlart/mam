@@ -93,6 +93,21 @@ struct ConsoleLayoutReview {
         try snapshot("controller-wide", normal)
         navigation.ccHalf = 1
         try snapshot("controller-bank-two", narrow)
+        navigation.midiPage = .learn
+        model.armLearn(.cutoff)
+        model.poll()
+        try backend.deliverSnapshot(live)
+        try await until("Learn ready for movement") { model.learnStage.capture?.cursor != nil }
+        observed.events.append(.init(status: 176, data1: 71, data2: 52))
+        live.renderer.controller = observed
+        model.poll()
+        try backend.deliverSnapshot(live)
+        try await until("Learn conflict visible") {
+            if case .review(let draft, _) = model.learnStage { return draft.conflict == .resonance }
+            return false
+        }
+        try snapshot("learn-swap-narrow", narrow, textSize: .accessibility2)
+        model.cancelLearn()
         navigation.show(.sound)
         try snapshot("sound-running", normal)
         model.setVisualizationHeld(true)
@@ -113,7 +128,7 @@ struct ConsoleLayoutReview {
         navigation.midiPage = .connections
         try snapshot("midi-failed-large-text", normal, textSize: .accessibility2)
         try await checkMountedSession()
-        print("Ten device-free workspace layouts rendered. Mounted session navigation passed.")
+        print("Eleven device-free workspace layouts rendered. Mounted session navigation passed.")
     }
 
     @MainActor private static func checkMountedSession() async throws {

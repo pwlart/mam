@@ -145,9 +145,9 @@ perceived loudness, so compare sounds at a comfortable listening level.
 
 Both instruments accept velocity, sustain CC64 and pitch bend (+/-2 semitones).
 The existing configurable cutoff/resonance/envelope CC routes apply to either
-instrument. Waveform, tuning, glide, drive and envelope stages currently use
-the screen controls; automatic MIDI learn and additional controller routes
-are future work.
+instrument. In the review console, [MIDI Learn](CONTROLLER-MAPS.md#learn-a-knob-in-the-review-console)
+assigns knobs to those three routes. Waveform, tuning, glide, drive and envelope
+stages use the screen controls.
 
 Poly uses one ADSR envelope for amplitude and filter modulation. Attack, decay
 and release durations take effect when that stage begins; release starts at

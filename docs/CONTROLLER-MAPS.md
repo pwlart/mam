@@ -7,6 +7,23 @@ use them with the selected input. To identify a knob, use **MIDI → Monitor**
 during a session and read its CC number. The [example map](../examples/midi/three-knobs.mam-map.json)
 uses channel 1 and CC16, CC17 and CC18.
 
+## Learn a knob in the review console
+
+1. Start a session with the input and channel you want to use. Open **MIDI → Learn**.
+2. Choose Cutoff, Resonance or Envelope and click **Arm Learn**. When **Move a knob**
+   appears, move one knob on that channel. The first eligible CC becomes the proposal.
+   Sustain, channel-mode messages, notes and other channels are ignored.
+3. Read the old and proposed CCs. If another control owns the new CC, the preview
+   shows which assignment it would receive in a swap. **Cancel** discards the draft.
+4. Press **Stop**, then **Replace assignment** or **Swap assignments**. **Undo
+   assignment** restores both original routes after a swap. Start again to hear
+   the change. Use **Save map** in Connections to keep it for another session.
+
+Arming times out after ten seconds. If the monitor misses input, playback fails,
+or the input or base map changes, arm again. Normal playing continues with the
+current routes throughout capture. The learned map uses the same direct response
+and file format as a manually edited map.
+
 ## Version 1 file contract
 
 Use the `.mam-map.json` suffix for saved maps. The JSON content identifies
@@ -45,4 +62,4 @@ The last explicit load determines the map. Loading files leaves device
 selection and backend activation to the existing session controls. An invalid
 load leaves the current configuration available for correction or playback.
 
-The [MIDI Learn and pickup plan](plans/MIDI-LEARN.md) describes the next format and interaction work.
+The [MIDI Learn and pickup plan](plans/MIDI-LEARN.md) tracks hardware review and the remaining soft-takeover design.

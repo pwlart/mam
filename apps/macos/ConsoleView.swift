@@ -5,7 +5,7 @@ enum ConsoleWorkspace: String, CaseIterable {
 }
 
 enum MidiWorkspacePage: String, CaseIterable {
-    case monitor = "Monitor", connections = "Connections"
+    case monitor = "Monitor", learn = "Learn", connections = "Connections"
 }
 
 @MainActor
@@ -14,6 +14,7 @@ final class ConsoleNavigation: ObservableObject {
     @Published var inspecting = false
     @Published var parameterID = 0
     @Published var midiPage = MidiWorkspacePage.monitor
+    @Published var learnTarget = LearnTarget.cutoff
     @Published var keyboardRange = 4
     @Published var ccBank = 4
     @Published var ccHalf = 0
@@ -106,9 +107,12 @@ struct ConsoleWorkspaceFrame: View {
                 Picker("MIDI view", selection: $navigation.midiPage) {
                     ForEach(MidiWorkspacePage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                if navigation.midiPage == .monitor {
+                switch navigation.midiPage {
+                case .monitor:
                     ConsoleControllerView(model: model, navigation: navigation, compact: compact)
-                } else {
+                case .learn:
+                    ConsoleMIDILearnView(model: model, target: $navigation.learnTarget)
+                case .connections:
                     HStack(alignment: .top, spacing: 12) {
                         ConsoleConnectionsView(model: model)
                         ConsoleMappingView(model: model)

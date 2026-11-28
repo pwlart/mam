@@ -2,15 +2,17 @@
 
 The released [controller map](../CONTROLLER-MAPS.md) uses direct takeover. These steps extend the [console and MIDI plan](STANDALONE-CONSOLE-MIDI.md).
 
-For **MIDI Learn**, let the player choose a target and explicitly arm a
-capture in the running monitor. Record the selected source, session, channel
-and event cursor at arm time. Read only later eligible CCs. Cancel or time
-out if the source/session changes or a gap makes the first candidate
-ambiguous. Present the received CC and any conflict. Require an explicit
-choice to replace or swap, and keep a single-step undo. A draft may survive
-the intentional Stop after capture. Apply it only while stopped and only if
-the base map still matches. Arming, previewing and cancelling leave routing
-untouched. This lets the player identify a knob before changing its effect.
+The review implementation follows the [knob workflow](../CONTROLLER-MAPS.md#learn-a-knob-in-the-review-console).
+The first monitor request submitted after Arm establishes the event cursor.
+The player then sees the movement prompt. The deadline is ten seconds from Arm. Capture
+uses the selected input, session, channel and base assignments. It scans only
+new events and cancels on a gap, reset, input loss or timeout. The draft
+survives an intentional Stop and requires explicit replacement or a two-route
+swap. The player can undo one confirmed change while stopped.
+
+For hardware review, try an unused knob and then one mapped to another target.
+Check the channel, old and proposed routes, Cancel, Stop and Apply, next Start,
+Undo and a saved map reload. Record the result before promoting the candidate.
 
 **Pickup** needs a native, per-route state and a format that represents its
 policy. A new mapped control should wait until its physical value reaches or

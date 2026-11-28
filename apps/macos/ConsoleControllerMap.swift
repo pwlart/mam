@@ -7,10 +7,12 @@ struct ConsoleControllerMap: Codable, Equatable, Sendable {
     var resonanceCC = 71
     var envelopeCC = 1
 
+    static func isRoutableCC(_ cc: Int) -> Bool { (0..<120).contains(cc) && cc != 64 }
+
     var validationError: String? {
         guard (1...16).contains(channel) else { return "Choose a MIDI channel from 1 to 16." }
         let ccs = [cutoffCC, resonanceCC, envelopeCC]
-        guard ccs.allSatisfy({ (0..<120).contains($0) && $0 != 64 }) else {
+        guard ccs.allSatisfy(Self.isRoutableCC) else {
             return "Choose CC numbers from 0 to 119, excluding sustain CC64."
         }
         return Set(ccs).count == 3 ? nil : "Choose a different CC number for each assignment."

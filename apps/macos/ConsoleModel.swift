@@ -6,7 +6,11 @@ enum ConsoleFileOperation { case idle, loading, saving }
 @MainActor
 final class ConsoleModel: ObservableObject {
     @Published private(set) var inventory: ConsoleInventory?
-    @Published private(set) var selection: DeviceSelection
+    @Published private(set) var selection: DeviceSelection {
+        didSet {
+            if oldValue.midiID != selection.midiID { invalidateLearn("MIDI input changed.") }
+        }
+    }
     @Published private(set) var snapshot = EngineSnapshot()
     @Published private(set) var parameters: [ParameterDescriptor] = []
     @Published private(set) var instruments: [InstrumentDescriptor] = []
@@ -31,10 +35,17 @@ final class ConsoleModel: ObservableObject {
     @Published private(set) var visualizationMessage = ""
     @Published private(set) var visualizationHeld = false
     @Published var fileOperation = ConsoleFileOperation.idle
-    @Published var controllerMap = ConsoleControllerMap()
+    @Published var controllerMap = ConsoleControllerMap() {
+        didSet {
+            if oldValue != controllerMap { invalidateLearn("Controller map changed.") }
+        }
+    }
+    @Published private(set) var learnStage = LearnStage.idle
+    @Published private(set) var learnMessage = ""
+    @Published private(set) var learnUndo: LearnAssignment?
     private let backend: any ConsoleBackend
     private let preferences: ConsolePreferences
-    private let visualizationNow: () -> ContinuousClock.Instant
+    private let now: () -> ContinuousClock.Instant
     private var visualizationInFlight = false
     private var lastVisualizationRequest: ContinuousClock.Instant?
     private var visualizationEpoch: UInt64 = 0
@@ -59,7 +70,7 @@ final class ConsoleModel: ObservableObject {
     init(backend: any ConsoleBackend, defaults: any PreferencesStore = UserDefaults.standard,
          visualizationNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         self.backend = backend
-        self.visualizationNow = visualizationNow
+        self.now = visualizationNow
         self.preferences = ConsolePreferences(defaults: defaults)
         self.selection = preferences.loadSelection()
     }
@@ -161,6 +172,7 @@ final class ConsoleModel: ObservableObject {
 
     func selectInstrument(_ selected: ConsoleInstrument) {
         guard !active, selected != instrument, instruments.contains(where: { $0.id == selected }) else { return }
+        cancelLearn("Instrument changed.")
         instrument = selected
         soundName = selected == .acid ? "Acid default" : "Poly default"
         resetVisualization()
@@ -175,6 +187,7 @@ final class ConsoleModel: ObservableObject {
     func start() {
         guard canStart, let inventory, let output = inventory.output(for: selection.audioUID),
               let input = inventory.input(for: selection.midiID) else { return }
+        cancelLearn("A new session started.")
         pendingStart = true
         resetVisualization()
         stopRequested = false
@@ -203,6 +216,11 @@ final class ConsoleModel: ObservableObject {
 
     func stop() {
         guard active else { return }
+        switch learnStage {
+        case .capture: cancelLearn("Playback stopped before a control was learned.")
+        case .review(let draft, false): learnStage = .review(draft, stopRequested: true)
+        default: break
+        }
         stopRequested = true
         visualizationEpoch &+= 1
         clearControlIntent()
@@ -278,9 +296,11 @@ final class ConsoleModel: ObservableObject {
     // A status poll observes application; it never gates command delivery.
     func poll() {
         guard !terminating else { return }
+        expireLearn()
         guard !pollInFlight else { return }
         pollInFlight = true
         let requestedEpoch = stateEpoch
+        let learnID = learnStage.capture?.id
         let requestedRevisions = parameterRevisions
         let acceptedRevisions = acceptedParameterRevisions
         let expectedTokens = expectedParameterTokens
@@ -293,6 +313,7 @@ final class ConsoleModel: ObservableObject {
                 case .success(let state):
                     self.snapshot = state
                     if self.startAcknowledged { self.pendingStart = false }
+                    self.observeLearn(state, requestID: learnID)
                     if !state.state.active {
                         self.stopRequested = false
                         self.clearControlIntent()
@@ -323,7 +344,9 @@ final class ConsoleModel: ObservableObject {
                             }
                         }
                     }
-                case .failure(let failure): self.message = failure.message
+                case .failure(let failure):
+                    self.cancelLearn("MIDI Learn lost the session reading. Arm again.")
+                    self.message = failure.message
                 }
             }
         }
@@ -358,7 +381,7 @@ final class ConsoleModel: ObservableObject {
     func pollVisualization() {
         guard !terminating, !pendingStart, !stopRequested, !visualizationHeld,
               snapshot.state == .running, !visualizationInFlight else { return }
-        let now = visualizationNow()
+        let now = self.now()
         if let last = lastVisualizationRequest,
            now < last.advanced(by: .nanoseconds(66_666_667)) { return }
         lastVisualizationRequest = now
@@ -388,6 +411,7 @@ final class ConsoleModel: ObservableObject {
 
     func shutdown(completion: @escaping @MainActor @Sendable () -> Void) {
         guard !terminating else { return }
+        invalidateLearn("Console closed.")
         terminating = true
         visualizationEpoch &+= 1
         captureEpoch &+= 1
@@ -415,6 +439,7 @@ final class ConsoleModel: ObservableObject {
             message = "This preset has unsupported parameters, controller assignments or a different format version."
             return
         }
+        cancelLearn("Sound changed.")
         stateEpoch &+= 1
         resetVisualization()
         clearControlIntent()
@@ -497,4 +522,111 @@ final class ConsoleModel: ObservableObject {
     }
 
     func report(_ failure: String) { message = failure }
+}
+
+extension ConsoleModel {
+    var canArmLearn: Bool {
+        !learnStage.busy && !stopRequested && liveController != nil &&
+        selection.midiID != nil && controllerMap.validationError == nil
+    }
+
+    var canApplyLearn: Bool {
+        guard case .review(let draft, true) = learnStage else { return false }
+        return !active && snapshot.state == .stopped && snapshot.restartAllowed &&
+            fileOperation == .idle && controllerMap == draft.base
+    }
+
+    var canUndoLearn: Bool {
+        !active && snapshot.state == .stopped && !learnStage.busy && fileOperation == .idle &&
+        learnUndo?.replacement == controllerMap
+    }
+
+    func armLearn(_ target: LearnTarget) {
+        guard canArmLearn, let source = selection.midiID else { return }
+        learnMessage = ""
+        learnStage = .capture(LearnCapture(id: UUID(), target: target, base: controllerMap,
+            source: source, epoch: stateEpoch, deadline: now().advanced(by: .seconds(10)),
+            droppedMessages: snapshot.renderer.droppedMessages, droppedChunks: snapshot.renderer.droppedInputChunks))
+    }
+
+    func cancelLearn(_ message: String = "MIDI Learn cancelled.") {
+        guard learnStage.busy else { return }
+        learnStage = .idle
+        learnMessage = message
+    }
+
+    private func invalidateLearn(_ message: String) {
+        if learnStage.busy { cancelLearn(message) }
+        else if !learnMessage.isEmpty { learnMessage = "" }
+        if learnUndo != nil { learnUndo = nil }
+    }
+
+    private func expireLearn() {
+        if let capture = learnStage.capture, now() >= capture.deadline {
+            cancelLearn("MIDI Learn timed out. Arm again to try another control.")
+        }
+    }
+
+    private func observeLearn(_ state: EngineSnapshot, requestID: UUID?) {
+        switch learnStage {
+        case .idle: return
+        case .review(_, let intentionalStop):
+            switch state.state {
+            case .running where intentionalStop || state.renderer.controller != nil: return
+            case .stopping where intentionalStop: return
+            case .stopped where intentionalStop && state.restartAllowed &&
+                    state.reason == "stopped" && state.error.isEmpty: return
+            default: cancelLearn("Session ended or MIDI input became unavailable. Assignment discarded.")
+            }
+        case .capture(var capture):
+            expireLearn()
+            guard learnStage.busy else { return }
+            guard state.state == .running, capture.epoch == stateEpoch, capture.source == selection.midiID,
+                  capture.base == controllerMap, let readings = state.renderer.controller, readings.valid,
+                  capture.droppedMessages == state.renderer.droppedMessages,
+                  capture.droppedChunks == state.renderer.droppedInputChunks else {
+                cancelLearn("MIDI input changed or was lost. Arm again.")
+                return
+            }
+            // Ignore previously submitted reads. A new request establishes the cursor
+            // before the view invites movement, even if a poll was outstanding at Arm.
+            guard capture.id == requestID else { return }
+            let end = readings.evicted + UInt64(readings.events.count)
+            if let cursor = capture.cursor {
+                guard cursor >= readings.evicted, cursor <= end else {
+                    cancelLearn("MIDI event history changed before the next reading. Arm again.")
+                    return
+                }
+                guard cursor != end else { return }
+                let events = readings.events.dropFirst(Int(cursor - readings.evicted))
+                if let event = events.first(where: {
+                    $0.status == 0xb0 + capture.base.channel - 1 && ConsoleControllerMap.isRoutableCC($0.data1)
+                }) {
+                    let draft = LearnAssignment(target: capture.target, base: capture.base, cc: event.data1)
+                    if draft.previous == draft.cc {
+                        cancelLearn("CC \(draft.cc) already controls \(draft.target.rawValue).")
+                    } else {
+                        learnStage = .review(draft, stopRequested: false)
+                    }
+                    return
+                }
+            }
+            capture.cursor = end
+            learnStage = .capture(capture)
+        }
+    }
+
+    func applyLearn() {
+        guard canApplyLearn, case .review(let draft, _) = learnStage else { return }
+        learnStage = .idle
+        controllerMap = draft.replacement
+        learnUndo = draft
+        learnMessage = "\(draft.target.rawValue) now uses CC \(draft.cc). Start playback to use the assignment."
+    }
+
+    func undoLearn() {
+        guard canUndoLearn, let draft = learnUndo else { return }
+        controllerMap = draft.base
+        learnMessage = "Restored the previous controller assignments."
+    }
 }
