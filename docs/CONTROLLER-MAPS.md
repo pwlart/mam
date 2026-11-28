@@ -19,7 +19,9 @@ uses channel 1 and CC16, CC17 and CC18.
    assignment** restores both original routes after a swap. Start again to hear
    the change. Use **Save map** in Connections to keep it for another session.
 
-Arming times out after ten seconds. If the monitor misses input, playback fails,
+Arming times out after ten seconds. A MIDI System Reset received while waiting
+for the first knob cancels Learn. You can arm again immediately.
+If the monitor misses input, playback fails,
 or the input or base map changes, arm again. Normal playing continues with the
 current routes throughout capture. The learned map uses the same direct response
 and file format as a manually edited map.

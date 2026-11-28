@@ -764,6 +764,7 @@ struct ConsoleStateTests {
         try await test("Learn ignores old reads, filters CCs and starts with the applied assignment", testLearnReplace)
         try await test("Learn previews a conflict, requires Stop and supports one undo", testLearnSwap)
         try await test("Learn handles a rolling window, ambiguous gaps, rewinds and lost input", testLearnHistory)
+        try await test("Learn respects MIDI System Reset in event order after arming", testLearnSystemReset)
         try await test("Learn cancels, rearms and expires during outstanding reads", testLearnTimeout)
         try await test("Learn discards drafts on unexpected stops, faults and context changes", testLearnInvalidation)
 

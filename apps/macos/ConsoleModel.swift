@@ -599,9 +599,13 @@ extension ConsoleModel {
                 }
                 guard cursor != end else { return }
                 let events = readings.events.dropFirst(Int(cursor - readings.evicted))
-                if let event = events.first(where: {
-                    $0.status == 0xb0 + capture.base.channel - 1 && ConsoleControllerMap.isRoutableCC($0.data1)
-                }) {
+                for event in events {
+                    if event.status == 0xff {
+                        cancelLearn("Received MIDI System Reset. Arm again to learn a knob.")
+                        return
+                    }
+                    guard event.status == 0xb0 + capture.base.channel - 1,
+                          ConsoleControllerMap.isRoutableCC(event.data1) else { continue }
                     let draft = LearnAssignment(target: capture.target, base: capture.base, cc: event.data1)
                     if draft.previous == draft.cc {
                         cancelLearn("CC \(draft.cc) already controls \(draft.target.rawValue).")

@@ -126,6 +126,34 @@ extension ConsoleStateTests {
         try require(!model.learnStage.busy && model.controllerMap == ConsoleControllerMap(), "Lost input produced a draft")
     }
 
+    @MainActor static func testLearnSystemReset() async throws {
+        let f = try await LearnFixture()
+        let reset = ControllerReadings.Event(status: 0xff, data1: 0, data2: 0)
+        let knob = LearnFixture.event(17)
+        let note = LearnFixture.event(60, status: 0x90)
+
+        // The monitor can deliver a reset and the first eligible CC in a single poll.
+        for batch in [[reset], [note, reset, knob]] {
+            try await f.arm()
+            try await f.read(batch)
+            try require(!f.model.learnStage.busy && f.model.learnMessage.contains("System Reset"),
+                        "A MIDI System Reset before the first knob must cancel Learn")
+            try require(f.model.learnUndo == nil && f.model.controllerMap == ConsoleControllerMap(),
+                        "System Reset changed the route or created an undo")
+        }
+
+        // Reset before the cursor belongs to an earlier interaction. A reset
+        // after the captured knob is outside capture, regardless of polling rate.
+        f.model.armLearn(.resonance)
+        try await f.read([reset])
+        try require(f.model.learnStage.capture?.cursor == 1, "Historical reset cancelled a fresh arm")
+        try await f.read([reset, knob, reset])
+        guard case .review(let draft, false) = f.model.learnStage,
+              draft.target == .resonance && draft.cc == 17 else {
+            throw StateTestFailure(message: "The first eligible knob before reset must win")
+        }
+    }
+
     @MainActor static func testLearnTimeout() async throws {
         var time = ContinuousClock.now
         let f = try await LearnFixture(clock: { time })
