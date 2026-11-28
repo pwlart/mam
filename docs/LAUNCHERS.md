@@ -30,6 +30,7 @@ operation never opens the app.
 
 | Name | Console |
 | --- | --- |
+| `midi-learn` | Review candidate for learning knob assignments, conflict swaps and undo |
 | `controller-maps` | Portable MIDI maps, confirmed working on 27 November 2026 |
 | `controller-monitor` | Read-only keyboard and CC monitor |
 | `workspaces` | Play, Sound and MIDI workspaces |

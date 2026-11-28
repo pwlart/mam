@@ -1,6 +1,6 @@
 # MAM current pickup
 
-27 November 2026 · Community preview **0.1.0**
+28 November 2026 · Community preview **0.1.0**
 
 The maintainer reported “it is working” after testing the portable-map console.
 The selected local Release is **b86c191065bc**. Quit any running console and
@@ -12,6 +12,13 @@ routing and sound-preset compatibility.
 Use [architecture](architecture/README.md) for implementation contracts and
 [plans](plans/README.md) for the roadmap and future work. The
 [repository structure plan](plans/REPOSITORY-STRUCTURE.md) records the migration.
+
+## Try the MIDI Learn candidate
+
+From this revision, run `bash launch/console.sh prepare midi-learn`, then
+`bash launch/console.sh open midi-learn`. In **MIDI → Learn**, try the
+[knob workflow](CONTROLLER-MAPS.md#learn-a-knob-in-the-review-console).
+Record the controller and playback result before changing the latest selection.
 
 ## Build and verify from a checkout
 

@@ -134,6 +134,26 @@ Preparing a second time reused that bundle.
 The refactor changed launcher and documentation ownership. The standalone
 checks used generated material and did not start a physical audio or MIDI session.
 
+## MIDI Learn review candidate, 28 November 2026
+
+The local arm64 Release at **17ca28821d22** passed strict code-signature
+verification. The Console resource and embedded Core build record both report
+that clean revision. The [release catalog](../../launch/releases.json) names this
+candidate `midi-learn`. The maintainer-tested `controller-maps` remains latest.
+
+- The default configure and build completed. `ctest --preset default` passed
+  all 369 entries. `bash tools/test_console.sh` passed 31 value and 45
+  lifecycle cases with Apple Swift 6.4.2.
+- Generated Learn fixtures exercised overlapping polls, channel and reserved
+  CC filtering, capture order, lost input, timeout, cancel, replace, swap and
+  undo. Stopping, restarting and changed selections were tested. The updated
+  routes reached the next Start request and round-tripped in a map.
+- Eleven generated workspace layouts rendered. The narrow Learn conflict view
+  displayed both destinations, the Stop instruction and both action buttons.
+  The mounted session navigation check passed.
+- Device and listening acceptance is pending. Follow the
+  [physical controller review](../plans/MIDI-LEARN.md).
+
 ## Recording a new result
 
 Each new verification report should include:

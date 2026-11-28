@@ -1,6 +1,11 @@
 {
   "latest": "controller-maps",
   "releases": {
+    "midi-learn": {
+      "revision": "17ca28821d22a6302f14e49cf2cb3c64d3fc4f90",
+      "directory": "console-learn-01",
+      "recipe": "release"
+    },
     "controller-maps": {
       "revision": "b86c191065bcfcafcb2f743a7d92ca71f7d2369a",
       "directory": "console-map-01",
