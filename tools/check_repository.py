@@ -65,7 +65,15 @@ def check(root=ROOT):
                 path.name.startswith(".env") and path.name != ".env.example"):
             errors.append(f"{relative}: artifact or credential filename")
         data = path.read_bytes()
-        if len(data) > 2 * 1024 * 1024 or b"\0" in data:
+        if len(data) > 2 * 1024 * 1024:
+            errors.append(f"{relative}: oversized or binary source")
+            continue
+        if relative.parent == Path("docs/screenshots") and path.suffix == ".png":
+            if not (data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+                    and data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+                errors.append(f"{relative}: invalid PNG screenshot")
+            continue
+        if b"\0" in data:
             errors.append(f"{relative}: oversized or binary source")
             continue
         try:

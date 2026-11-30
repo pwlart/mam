@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Repository-boundary regressions; generated files only, no network or devices."""
+import base64
 import contextlib
 import io
 from pathlib import Path
@@ -59,6 +60,26 @@ class RepositoryBoundaryTests(unittest.TestCase):
 
     def test_missing_local_file_is_still_reported(self):
         self.assertIn("missing relative link", self.error("not-created.md"))
+
+    def test_png_exception_is_scoped_to_documentation_screenshots(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        screenshots = self.root / "docs" / "screenshots"
+        screenshots.mkdir()
+        # A single transparent pixel.
+        pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+                                 "AAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=")
+        (screenshots / "play.png").write_bytes(pixel)
+        (screenshots / "broken.png").write_bytes(pixel[:-12])
+        (screenshots / "large.png").write_bytes(pixel + bytes(2 * 1024 * 1024))
+        (self.root / "other.png").write_bytes(pixel)
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+            self.assertTrue(check_repository.check(self.root))
+        self.assertCountEqual(errors.getvalue().splitlines(), [
+            "docs/screenshots/broken.png: invalid PNG screenshot",
+            "docs/screenshots/large.png: oversized or binary source",
+            "other.png: oversized or binary source",
+        ])
 
     def test_checker_rejects_reference_and_angle_links_to_parent(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)

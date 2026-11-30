@@ -32,8 +32,10 @@ MAM is standalone: do not assume access to its author's private music workspace.
   the audio callback. Strict job schemas and new output destinations remain mandatory.
 - Vendored files remain unmodified with pinned provenance, hashes and licenses.
   Keep configure/build/tests offline; dependency installation is explicit.
-- Public examples synthesize their signals. No recordings, generated media,
-  credentials, local machine paths or build trees in Git. Record provenance.
+- Public examples synthesize their signals. The Console guide uses native UI
+  captures with fixture data in `docs/screenshots/`. Keep recordings, other
+  generated media, credentials, local machine paths and build trees out of Git.
+  Record provenance.
 - `mam --build-info` describes the executable's last build. Keep source/binary
   hashes for production; a dirty revision label is not a clean source snapshot.
 - Console and Core labels show their own compiled build type alongside version,
@@ -44,3 +46,4 @@ MAM is standalone: do not assume access to its author's private music workspace.
   release. Report unrun checks; never suppress failures to make CI green.
 - Do not rewrite published history, delete unique media or publish externally
   without an explicit user request. Routine reversible work proceeds within scope.
+- Use the repository-local Git email `m@pwl.art` for maintainer publication commits.

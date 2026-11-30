@@ -65,12 +65,40 @@ The window opens **Idle**. To find the app bundle on disk, run
    of MAM's stereo output and writes a Float32 WAV plus a JSON report. Export
    also works after Stop, before you start another session.
 
+![Play workspace running Poly Pad with two held keys, one sustained key and stereo output meters](docs/screenshots/play.png)
+
+In **Play**, blue keys marked **H** are held down. A pink key marked **S**
+is still sounding under the sustain pedal. These screenshots show the native
+Console with demo MIDI input, device names and signal readings.
+
 | In the Console | What to do there |
 | --- | --- |
 | **Play** and **Sound** | Play exposes performance controls. Sound has the full instrument editor, envelopes and preset files. A saved sound preset includes its controller assignments. |
 | **MIDI → Monitor** | Play a note or turn a knob to see incoming notes and CCs (MIDI Control Change numbers). The on-screen keyboard displays received notes. |
 | **MIDI → Connections** | Set the input, output, channel and three knob assignments while stopped. Defaults are cutoff CC74, resonance CC71 and envelope amount CC1. A controller map saves the routes independently of the sound. |
 | **Signal** and **Inspector** | Hold the waveform or spectrum to inspect a moment while audio continues. Inspector shows the requested value, the core's target and device diagnostics. The footer identifies both running builds. |
+
+<details>
+<summary>See where to connect a keyboard, shape a sound and check a MIDI knob</summary>
+
+**Connections.** Choose your devices on the left. On the right, set the
+channel and the CC numbers sent by your knobs. **Save map…** keeps these
+assignments for another session.
+
+![Idle Connections view with audio output and MIDI input selectors beside the controller map](docs/screenshots/connections.png)
+
+**Sound.** Try moving **Cutoff** as a chord rings out. The waveform and
+spectrum below the editor let you watch the sound change. Scroll down in
+the editor to reach the rest of the envelope.
+
+![Poly Pad sound editor with waveform, cutoff, resonance and envelope controls above the live signal display](docs/screenshots/sound.png)
+
+**MIDI Monitor.** Turn your cutoff knob. With the default mapping, choose
+the **CC 64–79** bank and watch **CC 74** for movement.
+
+![MIDI Monitor showing the CC 64–79 bank and incoming notes on the keyboard](docs/screenshots/midi-monitor.png)
+
+</details>
 
 **To try MIDI Learn**, prepare and open the named review build. The catalog
 currently selects `controller-maps` for `latest`. The Learn workflow is in
@@ -85,6 +113,17 @@ While running, choose **MIDI → Learn**, select a target and press **Arm Learn*
 When prompted, move one knob. Read the proposed CC, press **Stop**, then
 choose **Replace assignment** or **Swap assignments**. Start again to try the
 route. [Console guide](docs/MACOS-CONSOLE.md) · [Controller maps and Learn](docs/CONTROLLER-MAPS.md) · [Named builds](docs/LAUNCHERS.md)
+
+<details>
+<summary>See a proposed knob swap in the MIDI Learn review build</summary>
+
+Here the knob sent **CC 71**, which already controls resonance. After you
+stop playback, **Swap assignments** gives CC 71 to cutoff and moves resonance
+to cutoff’s previous number, CC 74.
+
+![MIDI Learn review showing the proposed CC 74 and CC 71 swap while playback is running](docs/screenshots/midi-learn.png)
+
+</details>
 
 ## Render your first WAV
 
